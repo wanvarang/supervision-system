@@ -998,7 +998,7 @@ function DashboardPage({bookings,users,structure,settings,term,termPicker}){
 // [ส่วนที่เหลือทั้งหมด: EvaluateTab, ScheduleSummary, BookingPage, SummaryPage, SettingsPage, ProfileTab, UAvatar, UserModal, USection, UsersTab, App]
 // ให้ใช้โค้ดต้นฉบับ เพราะเปลี่ยนแต่ฟังก์ชัน calcAvgScore เท่านั้น
 
-function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
+function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=[],term,termPicker,onTermChange,onSaveBooking}){
   const [selected, setSelected] = useState(null);
   const [scores, setScores] = useState({});
   const [strengthComments, setStrengthComments] = useState("");
@@ -1006,12 +1006,17 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null);
 
-  const myQueue = hasRole(currentUser,"sysadmin")
-    ? bookings
-    : bookings.filter(b=>b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id);
+  const mine = bks => hasRole(currentUser,"sysadmin")
+    ? bks
+    : bks.filter(b=>b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id);
+  const myQueue = mine(bookings);
 
   const pending = [...myQueue].filter(b=>!b.evals?.[currentUser.id]?.submitted);
-  const done    = [...myQueue].filter(b=> b.evals?.[currentUser.id]?.submitted);
+  const done    = [...myQueue].filter(b=> b.evals?.[currentUser.id]?.submitted).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time));
+  // รายการค้างประเมินในภาคเรียนอื่น (แจ้งเตือนไว้ไม่ให้ตกหล่น)
+  const otherPending = term ? mine(allBookings).filter(b=>!inTerm(b,term)&&!b.evals?.[currentUser.id]?.submitted) : [];
+  const otherPendingTerms = [...new Set(otherPending.map(b=>termOfDate(b.date,terms)?.id).filter(Boolean))].map(id=>terms.find(t=>t.id===id));
+  const termTag = b => { if(term) return null; const t=termOfDate(b.date,terms); return t?`ภาคเรียนที่ ${t.term}/${t.year}`:"ไม่อยู่ในภาคเรียนใด"; };
 
   const openEval = (b) => {
     const existingEval = b.evals?.[currentUser.id];
@@ -1141,7 +1146,15 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
 
   return(
     <div>
-      <PageHeader icon="📝" title="แบบประเมินการนิเทศ" subtitle="กรอกคะแนนรายด้านพร้อมข้อเสนอแนะ"/>
+      <PageHeader icon="📝" title="แบบประเมินการนิเทศ" subtitle={`${term?termLabel(term):"ทุกภาคเรียน"} · รอประเมิน ${pending.length} · ประเมินแล้ว ${done.length}`} right={termPicker}/>
+      {otherPending.length>0&&(
+        <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"10px 14px",borderRadius:9,marginBottom:16,fontSize:13,background:"#FEF3C7",color:"#92400E",border:"1px solid #FDE68A"}}>
+          <span style={{fontWeight:600}}>⚠️ มีรายการค้างประเมินในภาคเรียนอื่น {otherPending.length} รายการ</span>
+          {onTermChange&&otherPendingTerms.map(t=>(
+            <button key={t.id} onClick={()=>onTermChange(t.id)} className="btn bx" style={{padding:"4px 10px",fontSize:12}}>ดู{termLabel(t)}</button>
+          ))}
+        </div>
+      )}
       {pending.length>0&&(
         <div style={{marginBottom:24}}>
           <h3 style={{fontWeight:700,color:"#92400E",marginBottom:10,fontSize:15}}>⏳ รอการประเมิน ({pending.length})</h3>
@@ -1151,6 +1164,7 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
                 <div>
                   <div style={{fontWeight:700,fontSize:15}}>{b.teacherName}</div>
                   <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.subject} · {b.classRoom} · {fmtDate(b.date)} {b.time}</div>
+                  {termTag(b)&&<span style={{display:"inline-block",marginTop:4,fontSize:11,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:10,padding:"1px 8px"}}>📆 {termTag(b)}</span>}
                   <div style={{fontSize:11,color:"#9CA3AF",marginTop:4}}>👔 {b.adminName} · 👩‍🏫 {b.teacher1Name}, {b.teacher2Name}</div>
                 </div>
                 <button onClick={()=>openEval(b)} className="btn bp" style={{padding:"10px 18px",whiteSpace:"nowrap"}}>กรอกประเมิน →</button>
@@ -1170,7 +1184,7 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
                 <div key={b.id} className="card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"12px 16px",opacity:.85}}>
                   <div>
                     <div style={{fontWeight:600,fontSize:14}}>{b.teacherName} — {b.subject}</div>
-                    <div style={{fontSize:12,color:"var(--TS)"}}>{fmtDate(b.date)} {b.time}</div>
+                    <div style={{fontSize:12,color:"var(--TS)"}}>{fmtDate(b.date)} {b.time}{termTag(b)&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:10,padding:"1px 8px"}}>📆 {termTag(b)}</span>}</div>
                   </div>
                   <div style={{display:"flex",alignItems:"center",gap:10}}>
                     {res&&<span style={{fontWeight:800,color:gradeOf(res.pct).color}}>{res.total}/{res.maxTotal} ({res.pct}%)</span>}
@@ -1185,7 +1199,7 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
       {pending.length===0&&done.length===0&&(
         <div className="card" style={{textAlign:"center",padding:40,color:"#D1D5DB"}}>
           <div style={{fontSize:40,marginBottom:10}}>📋</div>
-          <div>ไม่มีแบบประเมินที่ต้องกรอกในขณะนี้</div>
+          <div>ไม่มีแบบประเมินใน{term?termLabel(term):"ระบบ"}</div>
         </div>
       )}
     </div>
@@ -3002,7 +3016,7 @@ export default function App() {
   const activeTerm = terms.find(t=>t.id===termId)||null;
   const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
   const termPicker = <TermPicker terms={terms} value={activeTerm?activeTerm.id:""} onChange={setTermSel}/>;
-  const pendingCount=currentUser?bookings.filter(b=>
+  const pendingCount=currentUser?termBookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
     (hasRole(currentUser,"sysadmin")||b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
   ).length:0;
@@ -3083,7 +3097,7 @@ export default function App() {
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
-          {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={bookings} structure={structure} onSaveBooking={updateBooking}/>}
+          {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
           {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
           {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
