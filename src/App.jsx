@@ -4,6 +4,7 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
   collection, onSnapshot, query, where
 } from "firebase/firestore";
+import { TIMETABLE, TIMETABLE_TERM } from "./timetable.js";
 
 // ═══════════════════════════════════════════════
 //  FIREBASE CONFIG
@@ -199,6 +200,40 @@ const evalStatusList = b => [
 const pendingEvaluatorNames = b => evalStatusList(b).filter(e=>!e.submitted).map(e=>e.name).filter(Boolean);
 const gradeOf        = pct => pct>=90?{label:"ดีเยี่ยม",color:"#14532D",bg:"#D1FAE5"}:pct>=80?{label:"ดีมาก",color:"#166634",bg:"#DCFCE7"}:pct>=70?{label:"ดี",color:"#78350F",bg:"#FEF3C7"}:pct>=60?{label:"พอใช่",color:"#78350F",bg:"#FEF3C7"}:{label:"ปรับปรุง",color:"#7F1D1D",bg:"#FEE2E2"};
 const userBusy       = (uid2,date,time,bks,excId=null) => { if(!uid2) return false; return bks.some(b=>b.id!==excId&&b.date===date&&b.time===time&&(b.teacherId===uid2||b.adminId===uid2||b.teacher1Id===uid2||b.teacher2Id===uid2)); };
+// ─── ตารางสอน (src/timetable.js) — ใช้หาคาบว่างของครู ───
+const NAME_PREFIX = /^(ว่าที่\s*ร(?:้อย)?\.?\s*ต(?:รี)?\.?(?:หญิง)?|นางสาว|น\.ส\.|นาง|นาย|ครู|ดร\.|Mrs?\.|Ms\.|Miss)\s*/i;
+const normName = s => {
+  let t=(s||"").trim(), prev;
+  do { prev=t; t=t.replace(NAME_PREFIX,""); } while(t!==prev);
+  return t.replace(/\([^)]*\)/g," ").replace(/[.\s]+/g," ").trim().toLowerCase();
+};
+const TT_NORM = TIMETABLE.map(t=>{ const n=normName(t.name); const [first="",...rest]=n.split(" "); return {...t,norm:n,first,last:rest.join(" ")}; });
+const autoTimetableOf = user => {
+  const n=normName(user?.displayName); if(!n) return null;
+  const exact=TT_NORM.find(t=>t.norm===n||t.norm.replace(/ /g,"")===n.replace(/ /g,""));
+  if(exact) return exact;
+  const [first="",...rest]=n.split(" "), last=rest.join(" ");
+  const both=TT_NORM.filter(t=>t.first===first&&last&&(t.last===last||t.last.startsWith(last)||last.startsWith(t.last)));
+  if(both.length===1) return both[0];
+  const byFirst=TT_NORM.filter(t=>t.first===first);
+  return byFirst.length===1 ? byFirst[0] : null;
+};
+// settings.timetableMap[userId] = รหัสครูในตารางสอน (หรือ "none" = ไม่มีตารางสอน) — ใช้แทนการจับคู่ชื่ออัตโนมัติ
+const timetableOf = (user,settings) => {
+  const code = settings?.timetableMap?.[user?.id];
+  if(code==="none") return null;
+  if(code) return TT_NORM.find(t=>t.code===code)||null;
+  return autoTimetableOf(user);
+};
+const periodOf  = time => TIME_SLOTS.indexOf(time)+1;
+const weekdayOf = date => new Date(`${date}T00:00:00`).getDay();
+const isSchoolDay = date => { const d=weekdayOf(date); return d>=1&&d<=5; };
+// true = มีคาบสอน/กิจกรรม, false = คาบว่าง, null = ไม่มีข้อมูลตารางสอน
+const teachingAt = (user,date,time,settings) => {
+  const tt=timetableOf(user,settings); if(!tt) return null;
+  const d=weekdayOf(date); if(d<1||d>5) return false;
+  return (tt.busy[d-1]||"").includes(String(periodOf(time)));
+};
 const isEvaluator    = (userId,bookings) => bookings.some(b=>b.adminId===userId||b.teacher1Id===userId||b.teacher2Id===userId);
 const getStartOfAcademicYear = () => {
   const now = new Date();
@@ -1193,7 +1228,7 @@ function ScheduleSummary({bookings,users,term,termPicker}){
 // ═══════════════════════════════════════════════
 //  PERSON PICKER (unified search+select for admin/teacher committee)
 // ═══════════════════════════════════════════════
-function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilter}){
+function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilter,noteOf}){
   const [search,setSearch]=useState("");
   const [groupFilter,setGroupFilter]=useState("");
   const selected = selectedIds.map(id=>people.find(p=>p.id===id)).filter(Boolean);
@@ -1243,6 +1278,7 @@ function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilte
                 onMouseEnter={e=>e.currentTarget.style.background="var(--PL)"}
                 onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                 <span style={{flex:1,fontWeight:600,color:"var(--T)"}}>{p.displayName}</span>
+                {noteOf?.(p)&&(()=>{const n=noteOf(p);return <span style={{fontSize:11,background:n.bg,color:n.color,borderRadius:10,padding:"2px 8px",fontWeight:700,whiteSpace:"nowrap"}}>{n.text}</span>;})()}
                 {p.subjectGroup&&<span style={{fontSize:11,background:"#e0f2fe",color:"#0369a1",borderRadius:10,padding:"2px 8px",fontWeight:600,whiteSpace:"nowrap"}}>{p.subjectGroup}</span>}
               </div>
             )):(
@@ -1257,7 +1293,7 @@ function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilte
 
 // ─── กล่องจุ่มสุ่มกรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ) ───
 const CONFETTI_COLORS = ["#F59E0B","#A855F7","#16A34A","#EF4444","#3B82F6","#EC4899","#FCD34D"];
-function MysteryDraw({candidates,drawn,onDrawn,disabled}){
+function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่มีครูต่างกลุ่มสาระให้จุ่ม"}){
   const [phaseRaw,setPhase]=useState("idle");
   const phase = drawn&&phaseRaw==="idle" ? "revealed" : (!drawn&&phaseRaw==="revealed" ? "idle" : phaseRaw);
   const [flicker,setFlicker]=useState("");
@@ -1302,7 +1338,7 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled}){
             {phase==="idle"&&(candidates.length
               ? <button className="btn" onClick={start} disabled={disabled} aria-label="สุ่มกรรมการท่านที่ 3"
                   style={{padding:"8px 26px",fontSize:15,borderRadius:20,background:"linear-gradient(135deg,#A855F7,#6D28D9)",color:"#fff",boxShadow:"0 3px 12px rgba(109,40,217,.35)"}}>🎲 Random</button>
-              : <span style={{fontSize:13,color:"#B91C1C",fontWeight:600}}>ไม่มีครูต่างกลุ่มสาระให้จุ่ม</span>)}
+              : <span style={{fontSize:13,color:"#B91C1C",fontWeight:600,textAlign:"center",padding:"0 12px"}}>{emptyText}</span>)}
             {phase==="shaking"&&<span style={{fontSize:15,fontWeight:700,color:"#6D28D9",letterSpacing:".02em"}}>🎲 {flicker}</span>}
             {phase==="opening"&&<span style={{fontSize:15,fontWeight:800,color:"#D97706"}}>✨ ลุ้น... ✨</span>}
           </div>
@@ -1325,73 +1361,103 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled}){
 }
 
 function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,onDelete}){
+  const todayStr=today();
+  const drawKey=`sv_draw_${currentUser.id}`;
+  // ผลจุ่มกรรมการท่านที่ 3 ผูกกับวัน+คาบที่เลือก (เก็บไว้ในเครื่อง กันการรีเฟรชเพื่อจุ่มใหม่)
+  const [draw,setDrawRaw]=useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(drawKey)||"null"); return v&&v.id&&v.date&&v.time&&v.date>=todayStr?v:null; }catch{ return null; } });
+  const setDraw=v=>{ setDrawRaw(v); try{ v?localStorage.setItem(drawKey,JSON.stringify(v)):localStorage.removeItem(drawKey); }catch{ /* ignore */ } };
   const [step,setStep]=useState(1);
   const [subject,setSubject]=useState("");
   const [grade, setGrade] = useState("");
   const [roomNum, setRoomNum] = useState("");
   const [physRoom, setPhysRoom] = useState("");
+  const [selDate,setSelDate]=useState(()=>draw?.date||"");
+  const [selTime,setSelTime]=useState(()=>draw?.time||"");
   const [adminPick,setAdminId]=useState("");
-  const drawKey=`sv_draw_${currentUser.id}`;
   const [t1Id,setT1Id]=useState("");
-  const [t2Stored,setT2IdRaw]=useState(()=>{ try{ return localStorage.getItem(drawKey)||""; }catch{ return ""; } });
-  const setT2Id=id=>{ setT2IdRaw(id); try{ id?localStorage.setItem(drawKey,id):localStorage.removeItem(drawKey); }catch{ /* ignore */ } };
-  const [selDate,setSelDate]=useState("");
-  const [selTime,setSelTime]=useState("");
-  const [calY,setCalY]=useState(new Date().getFullYear());
-  const [calM,setCalM]=useState(new Date().getMonth());
+  const [calY,setCalY]=useState(()=>draw?.date?+draw.date.slice(0,4):new Date().getFullYear());
+  const [calM,setCalM]=useState(()=>draw?.date?+draw.date.slice(5,7)-1:new Date().getMonth());
   const [msg,setMsg]=useState(null);
   const [saving,setSaving]=useState(false);
 
-  const todayStr=today();
   const admins=users.filter(u=>isAdminUser(u)&&u.approved);
   const teachers=users.filter(u=>u.role==="teacher"&&u.id!==currentUser.id&&u.approved);
   const myGroup=currentUser.subjectGroup||"";
   // กรรมการท่านที่ 1: ผู้บริหารถูกล็อกตามกลุ่มสาระ (ถ้ายังไม่ได้กำหนด ให้เลือกเอง)
   const lockedAdmin=lockedSupervisorFor(currentUser,admins,settings);
   const adminId=lockedAdmin?.id||adminPick;
-  const drawnTeacher=teachers.find(t=>t.id===t2Stored)||null;
-  const t2Id=drawnTeacher?.id||"";
-  // กรรมการท่านที่ 2: ครูในกลุ่มสาระเดียวกัน
-  const sameGroupTeachers=myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers;
-  // กรรมการท่านที่ 3: สุ่มจากครูต่างกลุ่มสาระ — ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว (เมื่อจุ่มครบทุกคนจะเริ่มรอบใหม่)
+  const otherGroupTeachers=teachers.filter(t=>!myGroup||t.subjectGroup!==myGroup);
+
+  // ── วัน/คาบ ──
+  const slotBlockReason=(date,t)=>{
+    if(bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&b.time===t)) return "คุณจองไว้แล้ว";
+    if(userBusy(currentUser.id,date,t,bookings)) return "คุณเป็นกรรมการ";
+    if(adminId&&userBusy(adminId,date,t,bookings)) return "ผู้บริหารไม่ว่าง";
+    return "";
+  };
+  // ครูต่างกลุ่มสาระที่ว่างตามตารางสอน และยังไม่ติดนิเทศคาบนั้น
+  const freeOtherAt=(date,t)=>otherGroupTeachers.filter(x=>teachingAt(x,date,t,settings)===false&&!userBusy(x.id,date,t,bookings));
+  const slotChosen=!!(selDate&&selTime);
+  const slotValid=slotChosen&&!slotBlockReason(selDate,selTime);
+
+  // ── กรรมการท่านที่ 2: ครูในกลุ่มสาระเดียวกัน ที่ไม่ติดนิเทศคาบนั้น ──
+  const sameGroupTeachers=(myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers)
+    .filter(t=>!slotChosen||!userBusy(t.id,selDate,selTime,bookings));
+  const t1Eff=sameGroupTeachers.some(t=>t.id===t1Id)?t1Id:"";
+  const t1Note=t=>{ if(!slotChosen) return null; const v=teachingAt(t,selDate,selTime,settings);
+    return v===false?{text:"ว่าง",color:"#065F46",bg:"#D1FAE5"}:v===true?{text:"มีคาบสอน",color:"#92400E",bg:"#FEF3C7"}:null; };
+
+  // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก — ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว ──
   const drawCount={};
   bookings.forEach(b=>{ if(b.teacher2Drawn&&b.teacher2Id) drawCount[b.teacher2Id]=(drawCount[b.teacher2Id]||0)+1; });
-  const drawPool=teachers.filter(t=>t.id!==t1Id&&(!myGroup||t.subjectGroup!==myGroup));
-  const minDraw=drawPool.length?Math.min(...drawPool.map(t=>drawCount[t.id]||0)):0;
-  const drawCandidates=drawPool.filter(t=>(drawCount[t.id]||0)===minDraw);
-  const drawnStillFree=!!drawnTeacher&&drawPool.some(t=>t.id===t2Id)&&(drawCount[t2Id]||0)===minDraw;
-  const blockedTimesFor=date=>TIME_SLOTS.filter(t=>
-    bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&b.time===t)||
-    userBusy(adminId,date,t,bookings)||userBusy(t1Id,date,t,bookings)||userBusy(t2Id,date,t,bookings)
-  );
+  const freePool=slotChosen?freeOtherAt(selDate,selTime).filter(t=>t.id!==t1Eff):[];
+  const minDraw=freePool.length?Math.min(...freePool.map(t=>drawCount[t.id]||0)):0;
+  const drawCandidates=freePool.filter(t=>(drawCount[t.id]||0)===minDraw);
+  const drawForSlot=draw&&draw.date===selDate&&draw.time===selTime?draw:null;
+  const drawnTeacher=drawForSlot?teachers.find(t=>t.id===drawForSlot.id)||null:null;
+  const t2Id=drawnTeacher?.id||"";
+  const drawnStillFree=!!drawnTeacher&&drawCandidates.some(t=>t.id===t2Id);
+  const noTimetableCount=otherGroupTeachers.filter(t=>!timetableOf(t,settings)).length;
+
   const classInfoValid = !!(subject.trim()&&grade&&roomNum&&physRoom.trim());
-  const committeeValid = !!(adminId&&t1Id&&t2Id);
-  const maxReachableStep = committeeValid&&classInfoValid ? 3 : classInfoValid ? 2 : 1;
+  const committeeValid = !!(adminId&&t1Eff&&t2Id);
+  const maxReachableStep = !classInfoValid?1 : !selDate?2 : !slotValid?3 : 4;
   const missingCommittee = [
     ...(!adminId?["ผู้บริหาร 1 ท่าน"]:[]),
-    ...(!t1Id?["ครูในกลุ่มสาระ 1 ท่าน"]:[]),
+    ...(!t1Eff?["ครูในกลุ่มสาระ 1 ท่าน"]:[]),
     ...(!t2Id?["จุ่มครูต่างกลุ่มสาระ 1 ท่าน"]:[]),
   ];
+  const timeText = t => (t||"").replace("\n"," ");
+
+  // เปลี่ยนวัน/คาบหลังจุ่มแล้ว = ยกเลิกผลจุ่ม (กันการเลือกคาบใหม่เพื่อจุ่มซ้ำ)
+  const confirmDropDraw=()=>{
+    if(!draw) return true;
+    if(!window.confirm("การเปลี่ยนวันหรือคาบจะยกเลิกผลจุ่มกรรมการท่านที่ 3 และต้องจุ่มใหม่ ต้องการเปลี่ยนหรือไม่?")) return false;
+    setDraw(null); return true;
+  };
+  const pickDate=ds=>{ if(ds!==selDate){ if(!confirmDropDraw()) return; setSelDate(ds); setSelTime(""); } setStep(3); };
+  const pickTime=t=>{ if(t!==selTime){ if(!confirmDropDraw()) return; setSelTime(t); } setStep(4); };
 
   const submit=async()=>{
-    if(!selDate||!selTime){setMsg({t:"e",s:"กรุณาเลือกวันที่และเวลา"});return;}
-    if(!drawnStillFree){setT2Id("");setStep(2);setMsg({t:"e",s:"ครูที่จุ่มได้ถูกเลือกเป็นกรรมการโดยผู้อื่นไปแล้ว กรุณาจุ่มกรรมการท่านที่ 3 ใหม่"});return;}
+    if(!slotValid){setStep(3);setMsg({t:"e",s:"คาบที่เลือกไม่ว่างแล้ว กรุณาเลือกคาบใหม่"});return;}
+    if(!committeeValid){setMsg({t:"e",s:`ยังต้องเลือก: ${missingCommittee.join(" และ ")}`});return;}
+    if(!drawnStillFree){setDraw(null);setMsg({t:"e",s:"ครูที่จุ่มได้ไม่ว่างในคาบนี้แล้ว (ถูกเลือกโดยผู้อื่น) กรุณาจุ่มกรรมการท่านที่ 3 ใหม่"});return;}
     setSaving(true);
     try {
-      const au=users.find(u=>u.id===adminId),t1u=users.find(u=>u.id===t1Id),t2u=users.find(u=>u.id===t2Id);
+      const au=users.find(u=>u.id===adminId),t1u=users.find(u=>u.id===t1Eff),t2u=users.find(u=>u.id===t2Id);
       const fullClassRoom = `${grade}/${roomNum} (ห้อง ${physRoom.trim()})`;
       const nb={
         id:uid(),teacherId:currentUser.id,teacherName:currentUser.displayName,teacherEmail:currentUser.email,
         subjectGroup:myGroup,
         subject:subject.trim(),classRoom:fullClassRoom,
-        adminId,adminName:au?.displayName||"",teacher1Id:t1Id,teacher1Name:t1u?.displayName||"",
+        adminId,adminName:au?.displayName||"",teacher1Id:t1Eff,teacher1Name:t1u?.displayName||"",
         teacher2Id:t2Id,teacher2Name:t2u?.displayName||"",teacher2Drawn:true,
         date:selDate,time:selTime,evals:{},createdAt:new Date().toISOString()
       };
       await onSave(nb);
-      setMsg({t:"s",s:`✅ จองสำเร็จ! ${fmtDate(selDate)} ${selTime}`});
+      setMsg({t:"s",s:`✅ จองสำเร็จ! ${fmtDate(selDate)} ${timeText(selTime)}`});
       setSubject("");setGrade("");setRoomNum("");setPhysRoom("");
-      setAdminId("");setT1Id("");setT2Id("");setSelDate("");setSelTime("");setStep(1);
+      setAdminId("");setT1Id("");setDraw(null);setSelDate("");setSelTime("");setStep(1);
       setTimeout(()=>setMsg(null),7000);
     } catch(e){setMsg({t:"e",s:"เกิดข้อผิดพลาด กรุณาลองใหม่"});}
     setSaving(false);
@@ -1400,14 +1466,15 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
   const prevMon=()=>{if(calM===0){setCalY(y=>y-1);setCalM(11);}else setCalM(m=>m-1);};
   const nextMon=()=>{if(calM===11){setCalY(y=>y+1);setCalM(0);}else setCalM(m=>m+1);};
   const myBookings = bookings.filter(b => b.teacherId === currentUser.id && !isFullyEval(b));
+  const chip={display:"inline-flex",alignItems:"center",gap:6,fontSize:12.5,fontWeight:600,background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.24)",padding:"5px 12px",borderRadius:20};
 
   return(
     <div>
-      <PageHeader icon="📅" title="จองเวลารับการนิเทศ" subtitle={`สวัสดี ${currentUser.displayName} — เลือกกรรมการ 3 ท่าน และระบุวันเวลา`}/>
+      <PageHeader icon="📅" title="จองเวลารับการนิเทศ" subtitle={`สวัสดี ${currentUser.displayName} — กรอกรายวิชา เลือกวัน เลือกคาบ แล้วเลือกกรรมการ 3 ท่าน`}/>
       {msg&&<div style={{padding:"12px 16px",borderRadius:9,marginBottom:18,fontWeight:600,fontSize:14,background:msg.t==="s"?"#D1FAE5":"#FEE2E2",color:msg.t==="s"?"#065F46":"#991B1B",border:`1.5px solid ${msg.t==="s"?"#A7F3D0":"#FECACA"}`}}>{msg.s}</div>}
 
       <div style={{display:"flex",gap:0,background:"var(--W)",border:"1px solid var(--BD)",borderRadius:99,padding:5,marginBottom:18,boxShadow:"var(--shadow-card)"}}>
-        {[[1,"ข้อมูลการสอน"],[2,"เลือกกรรมการ"],[3,"วันและเวลา"]].map(([n,label])=>{
+        {[[1,"รายวิชา"],[2,"เลือกวัน"],[3,"เลือกคาบ"],[4,"เลือกกรรมการ"]].map(([n,label])=>{
           const active=step===n, done=step>n, reachable=n<=maxReachableStep;
           return (
             <button key={n} onClick={()=>{if(reachable)setStep(n);}} disabled={!reachable}
@@ -1421,13 +1488,10 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
 
       {step>=2&&(
         <div style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",background:"linear-gradient(135deg,var(--P),var(--PD))",color:"#fff",borderRadius:"var(--radius-md)",padding:"12px 16px",marginBottom:18}}>
-          <span style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12.5,fontWeight:600,background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.24)",padding:"5px 12px",borderRadius:20}}>📖 {subject}</span>
-          <span style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12.5,fontWeight:600,background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.24)",padding:"5px 12px",borderRadius:20}}>🏫 {grade}/{roomNum} · ห้อง {physRoom}</span>
-          {step>=3&&(
-            <span style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12.5,fontWeight:600,background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.24)",padding:"5px 12px",borderRadius:20}}>
-              👔 {admins.find(a=>a.id===adminId)?.displayName} · 👩‍🏫 {[t1Id,t2Id].map(id=>teachers.find(t=>t.id===id)?.displayName).filter(Boolean).join(", ")}
-            </span>
-          )}
+          <span style={chip}>📖 {subject}</span>
+          <span style={chip}>🏫 {grade}/{roomNum} · ห้อง {physRoom}</span>
+          {step>=3&&selDate&&<span style={chip}>📅 {fmtDate(selDate)}</span>}
+          {step>=4&&selTime&&<span style={chip}>⏰ {timeText(selTime)}</span>}
           <button onClick={()=>setStep(1)} style={{marginLeft:"auto",background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:12,fontWeight:700,padding:"6px 13px",borderRadius:20,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>✏️ แก้ไข</button>
         </div>
       )}
@@ -1457,12 +1521,58 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
             <input className="inp" value={physRoom} onChange={e=>setPhysRoom(e.target.value)} placeholder="เช่น 324, อาคาร 4"/>
           </div>
         </div>
-        <button onClick={()=>setStep(2)} disabled={!classInfoValid} className="btn bp" style={{width:"100%",padding:"12px",fontSize:15}}>ถัดไป: เลือกกรรมการ →</button>
+        <button onClick={()=>setStep(2)} disabled={!classInfoValid} className="btn bp" style={{width:"100%",padding:"12px",fontSize:15}}>ถัดไป: เลือกวัน →</button>
       </div>}
 
-      {step===2&&<div className="card">
+      {step===2&&<div className="card" style={{maxWidth:460}}>
+        <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกวันที่รับการนิเทศ</h3>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>เลือกได้เฉพาะวันจันทร์–ศุกร์ที่ไม่ใช่วันหยุด</p>
+        <MiniCal year={calY} month={calM} onPrev={prevMon} onNext={nextMon}
+          renderCell={(day,ds)=>{
+            const isPast=ds<todayStr,isBlk=blockedDates.includes(ds),isOff=!isSchoolDay(ds),isSel=ds===selDate;
+            const off=isPast||isBlk||isOff;
+            let bg="var(--W)",col="var(--T)",bc="var(--BD)";
+            if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(isBlk){bg="#FEE2E2";col="#EF4444";bc="#FECACA";} else if(off){bg="#F9FAFB";col="#D1D5DB";bc="#F3F4F6";}
+            return <button key={ds} onClick={()=>{if(!off)pickDate(ds);}} disabled={off}
+              style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:off?"not-allowed":"pointer",fontSize:12,fontFamily:"Sarabun,sans-serif",fontWeight:isSel?700:400}}>{day}</button>;
+          }}/>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:16}}>
+          <button onClick={()=>setStep(1)} className="btn bx">← ย้อนกลับ</button>
+          <button onClick={()=>setStep(3)} disabled={!selDate} className="btn bp">ถัดไป: เลือกคาบ →</button>
+        </div>
+      </div>}
+
+      {step===3&&<div className="card">
+        <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคาบ — {fmtDate(selDate)}</h3>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:12}}>📘 = คาบที่คุณมีสอนตามตารางสอน · 🎁 = จำนวนครูต่างกลุ่มสาระที่ว่างให้จุ่มในคาบนั้น</p>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))",gap:8}}>
+          {TIME_SLOTS.map(t=>{
+            const reason=slotBlockReason(selDate,t), blocked=!!reason, isSel=selTime===t;
+            const mine=teachingAt(currentUser,selDate,t,settings)===true;
+            const nFree=blocked?0:freeOtherAt(selDate,t).length;
+            const [range,label]=t.split("\n");
+            return <button key={t} disabled={blocked} onClick={()=>pickTime(t)}
+              style={{padding:"10px 6px",borderRadius:10,border:"1.5px solid",fontFamily:"Sarabun,sans-serif",cursor:blocked?"not-allowed":"pointer",
+                borderColor:isSel?"var(--P)":blocked?"#FECACA":mine?"#93C5FD":"var(--BD)",background:isSel?"var(--P)":blocked?"#FEF2F2":mine?"#EFF6FF":"var(--W)",color:isSel?"#fff":blocked?"#F87171":"var(--T)",
+                display:"flex",flexDirection:"column",alignItems:"center",gap:3,lineHeight:1.25}}>
+              <span style={{fontSize:13.5,fontWeight:700}}>{label.replace(/[()]/g,"")}</span>
+              <span style={{fontSize:11,opacity:.85}}>{range}</span>
+              {blocked
+                ? <span style={{fontSize:10.5,fontWeight:700}}>{reason}</span>
+                : <span style={{fontSize:10.5,fontWeight:700,color:isSel?"#fff":nFree?"#6D28D9":"#B91C1C"}}>{mine?"📘 ":""}🎁 ว่าง {nFree} คน</span>}
+            </button>;
+          })}
+        </div>
+        {noTimetableCount>0&&<div style={{fontSize:12,color:"#B45309",marginTop:12}}>⚠️ มีครูต่างกลุ่มสาระ {noTimetableCount} คนที่ยังไม่พบข้อมูลตารางสอน จึงไม่อยู่ในกล่องจุ่ม (แจ้งผู้ดูแลระบบ)</div>}
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:18}}>
+          <button onClick={()=>setStep(2)} className="btn bx">← เปลี่ยนวัน</button>
+          <button onClick={()=>setStep(4)} disabled={!slotValid} className="btn bp">ถัดไป: เลือกกรรมการ →</button>
+        </div>
+      </div>}
+
+      {step===4&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคณะกรรมการ</h3>
-        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>① ผู้บริหาร ② ครูในกลุ่มสาระเดียวกัน ③ จุ่มสุ่มครูต่างกลุ่มสาระ</p>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>① ผู้บริหาร (ระบบกำหนด) ② ครูในกลุ่มสาระเดียวกัน (เลือกเอง) ③ จุ่มครูต่างกลุ่มสาระที่ว่างใน{timeText(selTime).replace(/^.*\(|\)$/g,"")} ({fmtDate(selDate)})</p>
         {lockedAdmin ? (
           <div style={{background:"#F8FAFF",border:"1px solid var(--BD)",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:10,flexWrap:"wrap"}}>
@@ -1475,60 +1585,31 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
         ) : (<>
           <div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ ยังไม่ได้กำหนดผู้บริหารประจำกลุ่มสาระของคุณ — กรุณาเลือกเอง หรือแจ้งผู้ดูแลระบบ</div>
           <PersonPicker icon="👔" title="ผู้บริหารที่นิเทศ" max={1} showGroupFilter={false}
-            people={admins} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
+            people={admins.filter(a=>!userBusy(a.id,selDate,selTime,bookings))} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
         </>)}
         {!myGroup&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ บัญชีของคุณยังไม่ได้ระบุกลุ่มสาระ — แสดงครูทั้งหมด (แจ้งผู้ดูแลระบบเพื่อระบุกลุ่มสาระ)</div>}
-        <PersonPicker icon="👩‍🏫" title={`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`} max={1} showGroupFilter={false}
-          people={sameGroupTeachers} selectedIds={t1Id?[t1Id]:[]} onChange={ids=>setT1Id(ids[0]||"")}/>
+        <PersonPicker icon="👩‍🏫" title={`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`} max={1} showGroupFilter={false} noteOf={t1Note}
+          people={sameGroupTeachers} selectedIds={t1Eff?[t1Eff]:[]} onChange={ids=>setT1Id(ids[0]||"")}/>
         <div style={{background:"#FAF5FF",border:"1px solid #E9D5FF",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4,flexWrap:"wrap"}}>
-            <span style={{fontWeight:700,fontSize:14,color:"#6D28D9"}}>🎁 ครูต่างกลุ่มสาระ (จุ่มสุ่ม)</span>
+            <span style={{fontWeight:700,fontSize:14,color:"#6D28D9"}}>🎁 ครูต่างกลุ่มสาระที่ว่างในคาบนี้ (จุ่มสุ่ม)</span>
             <span style={{fontSize:11.5,fontWeight:700,color:drawnTeacher?"var(--G)":"var(--TS)"}}>เลือกแล้ว {drawnTeacher?1:0}/1</span>
           </div>
           <div style={{fontSize:12,color:"#7C3AED",marginBottom:10}}>
             {drawnTeacher?"ระบบกรอกชื่อเป็นกรรมการท่านที่ 3 ให้อัตโนมัติแล้ว (จุ่มได้ครั้งเดียว)"
-              :!t1Id?"เลือกครูในกลุ่มสาระก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
-              :`กดที่กล่องเพื่อลุ้นรายชื่อ — เหลือให้จุ่ม ${drawCandidates.length} ท่าน (ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว)`}
+              :!t1Eff?"เลือกครูในกลุ่มสาระก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
+              :`กดที่กล่องเพื่อลุ้นรายชื่อ — มีครูว่างให้จุ่ม ${drawCandidates.length} ท่าน (ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว)`}
           </div>
-          <MysteryDraw candidates={drawCandidates} drawn={drawnTeacher} onDrawn={t=>setT2Id(t.id)} disabled={!t1Id}/>
+          <MysteryDraw candidates={drawCandidates} drawn={drawnTeacher} onDrawn={t=>setDraw({id:t.id,date:selDate,time:selTime})} disabled={!t1Eff}
+            emptyText="ไม่มีครูต่างกลุ่มสาระที่ว่างในคาบนี้ — กรุณาเลือกคาบอื่น"/>
         </div>
         {committeeValid
-          ? <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#065F46",background:"#D1FAE5",border:"1px solid #A7F3D0",padding:"9px 13px",borderRadius:8,marginTop:2}}>✅ เลือกครบแล้ว พร้อมไปขั้นตอนถัดไป</div>
+          ? <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#065F46",background:"#D1FAE5",border:"1px solid #A7F3D0",padding:"9px 13px",borderRadius:8,marginTop:2}}>✅ เลือกกรรมการครบแล้ว กดยืนยันการจองได้เลย</div>
           : <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#92400E",background:"#FEF3C7",border:"1px solid #FDE68A",padding:"9px 13px",borderRadius:8,marginTop:2}}>⏳ ยังต้องเลือก: {missingCommittee.join(" และ ")}</div>
         }
-        <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:20}}>
-          <button onClick={()=>setStep(1)} className="btn bx">← ย้อนกลับ</button>
-          <button onClick={()=>setStep(3)} disabled={!committeeValid} className="btn bp">ถัดไป: วันและเวลา →</button>
-        </div>
-      </div>}
-
-      {step===3&&<div className="g2" style={{alignItems:"start"}}>
-        <div className="card">
-          <h3 style={{fontWeight:700,fontSize:15,marginBottom:10}}>เลือกวันที่</h3>
-          <MiniCal year={calY} month={calM} onPrev={prevMon} onNext={nextMon}
-            renderCell={(day,ds)=>{
-              const isPast=ds<todayStr,isBlk=blockedDates.includes(ds),isSel=ds===selDate;
-              let bg="var(--W)",col="var(--T)",bc="var(--BD)";
-              if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(isBlk){bg="#FEE2E2";col="#EF4444";bc="#FECACA";} else if(isPast){bg="#F9FAFB";col="#D1D5DB";bc="#F3F4F6";}
-              return <button key={ds} onClick={()=>{if(!isPast&&!isBlk){setSelDate(ds);setSelTime("");}}} disabled={isPast||isBlk}
-                style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:(isPast||isBlk)?"not-allowed":"pointer",fontSize:12,fontFamily:"Sarabun,sans-serif",fontWeight:isSel?700:400}}>{day}</button>;
-            }}/>
-        </div>
-        <div className="card">
-          <h3 style={{fontWeight:700,fontSize:15,marginBottom:8}}>เลือกเวลา</h3>
-          {!selDate?<p style={{color:"#D1D5DB",fontSize:14,marginTop:8}}>← กรุณาเลือกวันที่ก่อน</p>:(<>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6}}>
-              {TIME_SLOTS.map(t=>{const blocked=blockedTimesFor(selDate).includes(t),isSel=selTime===t;
-                return <button key={t} disabled={blocked} onClick={()=>setSelTime(t)}
-                  style={{padding:"10px 4px",borderRadius:8,border:"1.5px solid",fontFamily:"Sarabun,sans-serif",cursor:blocked?"not-allowed":"pointer",
-                    borderColor:isSel?"var(--P)":blocked?"#FECACA":"var(--BD)",background:isSel?"var(--P)":blocked?"#FEF2F2":"var(--W)",color:isSel?"#fff":blocked?"#FECACA":"var(--T)",
-                    display:"flex",flexDirection:"column",alignItems:"center",gap:2,lineHeight:1.2}}>
-                  {t.split('\n').map((line,i)=><span key={i} style={{fontSize:i===0?13:11,fontWeight:isSel?700:i===0?600:400}}>{line}</span>)}
-                </button>;})}
-            </div>
-          </>)}
-          {selDate&&selTime&&<button onClick={submit} disabled={saving} className="btn bg" style={{width:"100%",padding:"13px",fontSize:15,marginTop:16}}>📌 ยืนยันการจอง</button>}
-          <button onClick={()=>setStep(2)} className="btn bx" style={{width:"100%",marginTop:8,fontSize:13}}>← กลับไปเลือกกรรมการ</button>
+        <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:20,flexWrap:"wrap"}}>
+          <button onClick={()=>setStep(3)} className="btn bx">← เปลี่ยนคาบ</button>
+          <button onClick={submit} disabled={saving||!committeeValid} className="btn bg" style={{padding:"12px 22px",fontSize:15}}>📌 {saving?"กำลังบันทึก...":"ยืนยันการจอง"}</button>
         </div>
       </div>}
 
@@ -2012,6 +2093,18 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
     setSupMsg("✅ บันทึกผู้บริหารประจำกลุ่มสาระเรียบร้อยแล้ว"); setTimeout(()=>setSupMsg(""),3000);
     setSupSaving(false);
   };
+  const [ttMap, setTtMap] = useState(()=>({...(settings.timetableMap||{})}));
+  const [ttFilter, setTtFilter] = useState("unmatched");
+  const [ttSaving, setTtSaving] = useState(false);
+  const [ttMsg, setTtMsg] = useState("");
+  const ttRows = supTeachers.map(t=>({t,auto:autoTimetableOf(t),tt:timetableOf(t,{timetableMap:ttMap})}));
+  const ttUnmatched = ttRows.filter(r=>!r.tt).length;
+  const saveTimetableMap = async () => {
+    setTtSaving(true);
+    const m = Object.fromEntries(Object.entries(ttMap).filter(([,v])=>v));
+    await onSaveSettings({...settings,timetableMap:m});
+    setTtSaving(false); setTtMsg("✅ บันทึกการจับคู่ตารางสอนเรียบร้อยแล้ว"); setTimeout(()=>setTtMsg(""),3000);
+  };
   const [termList, setTermList] = useState(()=>sortTerms(settings.terms).map(t=>({...t})));
   const [termSaving, setTermSaving] = useState(false);
   const [termMsg, setTermMsg] = useState(null);
@@ -2063,7 +2156,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div style={{display:"flex",gap:0,borderBottom:"2px solid var(--BD)",marginBottom:20}}>
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -2126,6 +2219,38 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
           </div>
           {supMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{supMsg}</div>}
           <button onClick={saveSupervisors} disabled={supSaving} className="btn bp">💾 {supSaving?"กำลังบันทึก...":"บันทึกผู้บริหารประจำกลุ่ม"}</button>
+        </div>
+      )}
+      {tab==="timetable"&&(
+        <div className="card" style={{maxWidth:820}}>
+          <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ตารางสอนครู (ภาคเรียนที่ {TIMETABLE_TERM})</h3>
+          <p style={{fontSize:13,color:"var(--TS)",marginBottom:12}}>
+            ใช้หาคาบว่างสำหรับจุ่มกรรมการท่านที่ 3 — ระบบจับคู่ผู้ใช้กับตารางสอนจากชื่อ-นามสกุลอัตโนมัติ
+            ถ้าจับคู่ไม่ได้หรือผิด ให้เลือกเองแล้วกดบันทึก ครูที่ไม่มีตารางสอนจะไม่อยู่ในกล่องจุ่ม
+          </p>
+          <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
+            <span style={{fontSize:13,fontWeight:700,color:ttUnmatched?"#B45309":"var(--G)"}}>{ttUnmatched?`⚠️ ยังจับคู่ไม่ได้ ${ttUnmatched} คน`:"✅ จับคู่ครบทุกคน"} จากครู {ttRows.length} คน</span>
+            <div style={{marginLeft:"auto",display:"flex",gap:6}}>
+              {[["unmatched","ยังไม่จับคู่"],["all","ทั้งหมด"]].map(([k,lb])=>(
+                <button key={k} onClick={()=>setTtFilter(k)} style={{padding:"4px 12px",borderRadius:20,border:`1.5px solid ${ttFilter===k?"var(--P)":"var(--BD)"}`,background:ttFilter===k?"var(--P)":"#fff",color:ttFilter===k?"#fff":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{lb}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+            {ttRows.filter(r=>ttFilter==="all"||!r.tt).map(({t,auto,tt})=>(
+              <div key={t.id} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:tt?"#F9FAFB":"#FFFBEB",border:`1px solid ${tt?"transparent":"#FDE68A"}`,borderRadius:8,padding:"8px 12px"}}>
+                <span style={{flex:"1 1 220px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t.displayName}{t.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {groupLabel(t)}</span>}</span>
+                <select className="inp" style={{flex:"1 1 260px",width:"auto"}} value={ttMap[t.id]||""} onChange={e=>setTtMap(p=>({...p,[t.id]:e.target.value}))}>
+                  <option value="">{auto?`อัตโนมัติ: ${auto.code} ${auto.name}`:"- จับคู่อัตโนมัติไม่ได้ -"}</option>
+                  <option value="none">ไม่มีตารางสอน (ไม่ร่วมจุ่ม)</option>
+                  {TIMETABLE.map(x=><option key={x.code} value={x.code}>{x.code} {x.name}</option>)}
+                </select>
+              </div>
+            ))}
+            {ttFilter==="unmatched"&&!ttUnmatched&&<div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ไม่มีครูที่ต้องจับคู่เพิ่ม</div>}
+          </div>
+          {ttMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{ttMsg}</div>}
+          <button onClick={saveTimetableMap} disabled={ttSaving} className="btn bp">💾 {ttSaving?"กำลังบันทึก...":"บันทึกการจับคู่ตารางสอน"}</button>
         </div>
       )}
       {tab==="terms"&&(
