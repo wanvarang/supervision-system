@@ -168,6 +168,24 @@ const getStartOfAcademicYear = () => {
   return `${startYear}-05-01`;
 };
 
+// ─── ภาคเรียน (ตั้งค่าใน ตั้งค่าระบบ > ภาคเรียน) ───
+const termLabel    = t => t ? `ภาคเรียนที่ ${t.term} ปีการศึกษา ${t.year}` : "ทุกภาคเรียน";
+const sortTerms    = ts => [...(ts||[])].sort((a,b)=>b.start.localeCompare(a.start));
+const termOfDate   = (date,ts) => (ts||[]).find(t=>t.start&&t.end&&date>=t.start&&date<=t.end)||null;
+const inTerm       = (b,t) => !t || (b.date>=t.start && b.date<=t.end);
+const defaultTermId= ts => { const cur=termOfDate(today(),ts); if(cur) return cur.id; const past=sortTerms(ts).find(t=>t.start<=today()); return (past||sortTerms(ts)[0])?.id||""; };
+
+function TermPicker({terms,value,onChange}){
+  if(!terms||terms.length===0) return null;
+  return (
+    <select value={value} onChange={e=>onChange(e.target.value)} aria-label="เลือกภาคเรียน"
+      style={{padding:"8px 12px",borderRadius:10,border:"1.5px solid rgba(255,255,255,.4)",background:"rgba(255,255,255,.15)",color:"#fff",fontFamily:"var(--font-th)",fontSize:13,fontWeight:700,cursor:"pointer",outline:"none",maxWidth:"100%"}}>
+      {sortTerms(terms).map(t=><option key={t.id} value={t.id} style={{color:"#1F2937"}}>📆 {termLabel(t)}</option>)}
+      <option value="" style={{color:"#1F2937"}}>📆 ทุกภาคเรียน</option>
+    </select>
+  );
+}
+
 // ═══════════════════════════════════════════════
 //  CSS
 // ═══════════════════════════════════════════════
@@ -189,6 +207,31 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 2px rgba(34,197,94,.25);}50%{opacity:.5;box-shadow:0 0 0 5px rgba(34,197,94,.05);}}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@keyframes boxIdle{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-6px) rotate(-1.5deg)}}
+@keyframes boxShake{0%,100%{transform:rotate(0) scale(1)}10%{transform:rotate(-9deg) scale(1.03)}20%{transform:rotate(8deg) scale(1.05)}30%{transform:rotate(-10deg) scale(1.04)}40%{transform:rotate(9deg) scale(1.07)}50%{transform:rotate(-7deg) scale(1.05)}60%{transform:rotate(10deg) scale(1.08)}70%{transform:rotate(-8deg) scale(1.06)}80%{transform:rotate(6deg) scale(1.09)}90%{transform:rotate(-4deg) scale(1.1)}}
+@keyframes lidPop{0%{transform:translateY(0) rotate(0)}100%{transform:translate(70px,-130px) rotate(38deg);opacity:0}}
+@keyframes boxSink{0%{transform:scale(1.1)}100%{transform:scale(.85) translateY(20px);opacity:0}}
+@keyframes cardReveal{0%{transform:translateY(50px) scale(.4) rotateY(180deg);opacity:0}60%{transform:translateY(-12px) scale(1.08) rotateY(0);opacity:1}100%{transform:none;opacity:1}}
+@keyframes raysSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@keyframes confettiFall{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
+@keyframes sparkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1.15)}}
+.draw-stage{position:relative;height:250px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:14px;background:radial-gradient(circle at 50% 60%,#FDF4FF 0%,#F5F3FF 45%,#EEF2FF 100%);}
+.draw-rays{position:absolute;left:50%;top:50%;width:520px;height:520px;background:repeating-conic-gradient(rgba(245,158,11,.18) 0deg 10deg,transparent 10deg 20deg);border-radius:50%;animation:raysSpin 14s linear infinite;pointer-events:none;}
+.mbox{position:relative;width:130px;height:130px;cursor:pointer;}
+.mbox-body{position:absolute;bottom:0;left:8px;right:8px;height:92px;border-radius:10px;background:linear-gradient(135deg,#A855F7,#7C3AED 55%,#5B21B6);box-shadow:0 12px 26px rgba(91,33,182,.35),inset 0 -6px 0 rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;color:#fff;font-size:40px;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,.2);}
+.mbox-lid{position:absolute;top:14px;left:0;right:0;height:30px;border-radius:8px;background:linear-gradient(135deg,#C084FC,#9333EA);box-shadow:0 4px 10px rgba(91,33,182,.3);z-index:2;}
+.mbox-ribbon-v{position:absolute;left:50%;top:0;bottom:0;width:18px;margin-left:-9px;background:linear-gradient(#FCD34D,#F59E0B);}
+.mbox-bow{position:absolute;top:-16px;left:50%;margin-left:-22px;width:44px;height:22px;}
+.mbox-bow::before,.mbox-bow::after{content:"";position:absolute;top:0;width:22px;height:22px;border:5px solid #F59E0B;border-radius:50% 50% 0 50%;background:#FCD34D;}
+.mbox-bow::before{left:0;transform:rotate(-20deg);}
+.mbox-bow::after{right:0;transform:scaleX(-1) rotate(-20deg);}
+.mbox.idle{animation:boxIdle 2.2s ease-in-out infinite;}
+.mbox.shaking{animation:boxShake .55s ease-in-out infinite;}
+.mbox.opening .mbox-lid{animation:lidPop .55s cubic-bezier(.3,1.6,.6,1) forwards;}
+.mbox.opening .mbox-body{animation:boxSink .6s .25s ease-in forwards;}
+.draw-card{position:relative;z-index:3;background:linear-gradient(160deg,#fff,#FFFBEB);border:3px solid #F59E0B;border-radius:16px;padding:18px 26px;text-align:center;box-shadow:0 14px 34px rgba(245,158,11,.35);animation:cardReveal .8s cubic-bezier(.2,1.3,.5,1) both;min-width:220px;max-width:90%;}
+.confetti{position:absolute;left:50%;top:50%;width:9px;height:14px;border-radius:2px;animation:confettiFall 1.4s ease-out forwards;pointer-events:none;z-index:2;}
+.sparkle{position:absolute;font-size:18px;animation:sparkle 1.4s ease-in-out infinite;pointer-events:none;}
 @keyframes slideDown{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 .page-fade{animation:fadeUp .3s ease-out;}
 .inp{width:100%;padding:10px 13px;border:1.5px solid var(--BD);border-radius:var(--radius-sm);font-family:var(--font-th);font-size:14px;background:var(--W);outline:none;transition:border-color .2s,box-shadow .2s;color:var(--T);}
@@ -577,7 +620,7 @@ function LoginPage({users,settings,onLogin}){
 // ═══════════════════════════════════════════════
 //  DASHBOARD
 // ═══════════════════════════════════════════════
-function DashboardPage({bookings,users,structure,settings}){
+function DashboardPage({bookings,users,structure,settings,term,termPicker}){
   const [filterGroup, setFilterGroup] = useState("");
   const teachers = users.filter(u=>u.role==="teacher"&&u.approved);
   const filteredTeachers = filterGroup ? teachers.filter(t=>t.subjectGroup===filterGroup) : teachers;
@@ -628,20 +671,26 @@ function DashboardPage({bookings,users,structure,settings}){
     return {name:t.displayName,subjectGroup:t.subjectGroup||"",count:scores.length,avg:Math.round(scores.reduce((a,s)=>a+s.avgPctExact,0)/scores.length*100)/100};
   }).filter(t=>t.count>0).sort((a,b)=>b.avg-a.avg).reduce((acc,t,i)=>{acc.push({...t,rank:i>0&&acc[i-1].avg===t.avg?acc[i-1].rank:i+1});return acc;},[]);
   const months = [];
-  for(let i=5;i>=0;i--){
-    const d=new Date(); d.setMonth(d.getMonth()-i);
-    const key=d.toISOString().slice(0,7);
-    const label=`${TH_MONTHS_S[d.getMonth()]}`;
-    const mBks=bookings.filter(b=>b.date.startsWith(key));
-    months.push({label,count:mBks.length,done:mBks.filter(isFullyEval).length});
+  const monthKeys = [];
+  if(term){
+    const [sy,sm]=term.start.split("-").map(Number), [ey,em]=term.end.split("-").map(Number);
+    for(let y=sy,m=sm; (y<ey||(y===ey&&m<=em)) && monthKeys.length<12; m===12?(y++,m=1):m++) monthKeys.push([y,m-1]);
+  } else {
+    for(let i=5;i>=0;i--){ const d=new Date(); d.setDate(1); d.setMonth(d.getMonth()-i); monthKeys.push([d.getFullYear(),d.getMonth()]); }
   }
+  monthKeys.forEach(([y,m])=>{
+    const key=`${y}-${String(m+1).padStart(2,"0")}`;
+    const mBks=filteredBookings.filter(b=>b.date.startsWith(key));
+    months.push({label:TH_MONTHS_S[m],count:mBks.length,done:mBks.filter(isFullyEval).length});
+  });
+
   const maxCount = Math.max(...months.map(m=>m.count),1);
 
   const usedGroups = [...new Set(teachers.map(t=>t.subjectGroup).filter(Boolean))].sort((a,b)=>SUBJECT_GROUPS.indexOf(a)-SUBJECT_GROUPS.indexOf(b));
 
   return(
     <div>
-      <PageHeader icon="📊" title="Dashboard ภาพรวมการนิเทศ" subtitle={`${settings.schoolName} - ปีการศึกษา ${new Date().getFullYear()+543}`}/>
+      <PageHeader icon="📊" title="Dashboard ภาพรวมการนิเทศ" subtitle={`${settings.schoolName} - ${term?termLabel(term):"ทุกภาคเรียน"}`} right={termPicker}/>
       {usedGroups.length>0&&(
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:16,flexWrap:"wrap"}}>
           <span style={{fontSize:13,fontWeight:700,color:"var(--TS)"}}>📚 กลุ่มสาระ:</span>
@@ -1020,7 +1069,7 @@ function EvaluateTab({currentUser,bookings,structure,onSaveBooking}){
   );
 }
 
-function ScheduleSummary({bookings,users}){
+function ScheduleSummary({bookings,users,term,termPicker}){
   const [viewDate,setViewDate]=useState(today());
   const [calY,setCalY]=useState(new Date().getFullYear());
   const [calM,setCalM]=useState(new Date().getMonth());
@@ -1032,7 +1081,7 @@ function ScheduleSummary({bookings,users}){
 
   return(
     <div>
-      <PageHeader icon="🗓️" title="ตารางนิเทศ ภาคเรียนที่ 1 ปีการศึกษา 2569" subtitle="● ข้อมูลอัปเดตทันทีเมื่อมีการจองใหม่"/>
+      <PageHeader icon="🗓️" title={`ตารางนิเทศ ${term?termLabel(term):""}`} subtitle="● ข้อมูลอัปเดตทันทีเมื่อมีการจองใหม่" right={termPicker}/>
       <div className="g2" style={{alignItems:"start",marginBottom:20}}>
         <div className="card">
           <h4 style={{fontWeight:700,fontSize:14,marginBottom:12}}>เลือกวันที่</h4>
@@ -1167,6 +1216,74 @@ function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilte
   );
 }
 
+// ─── กล่องจุ่มสุ่มกรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ) ───
+const CONFETTI_COLORS = ["#F59E0B","#A855F7","#16A34A","#EF4444","#3B82F6","#EC4899","#FCD34D"];
+function MysteryDraw({candidates,drawn,onDrawn,disabled}){
+  const [phaseRaw,setPhase]=useState("idle");
+  const phase = drawn&&phaseRaw==="idle" ? "revealed" : (!drawn&&phaseRaw==="revealed" ? "idle" : phaseRaw);
+  const [flicker,setFlicker]=useState("");
+  const [burst,setBurst]=useState([]);
+  const timers=useRef([]);
+
+  useEffect(()=>()=>timers.current.forEach(clearTimeout),[]);
+
+  const start=()=>{
+    if(disabled||phase!=="idle"||candidates.length===0) return;
+    const pick=candidates[Math.floor(Math.random()*candidates.length)];
+    setPhase("shaking");
+    let n=0;
+    const tick=()=>{
+      setFlicker(candidates[Math.floor(Math.random()*candidates.length)].displayName);
+      n++;
+      if(n<22) timers.current.push(setTimeout(tick,60+n*6));
+    };
+    tick();
+    timers.current.push(setTimeout(()=>{ setPhase("opening"); setFlicker(""); },2300));
+    timers.current.push(setTimeout(()=>{
+      setBurst(Array.from({length:34},(_,i)=>{
+        const ang=Math.random()*Math.PI*2, dist=110+Math.random()*130;
+        return {i,color:CONFETTI_COLORS[i%CONFETTI_COLORS.length],dx:`${Math.cos(ang)*dist}px`,dy:`${Math.sin(ang)*dist+60}px`,rot:`${Math.random()*720-360}deg`,delay:Math.random()*.15};
+      }));
+      setPhase("revealed");
+      onDrawn(pick);
+    },3000));
+  };
+
+  return (
+    <div className="draw-stage">
+      {(phase==="revealed"||phase==="opening")&&<div className="draw-rays"/>}
+      {phase!=="revealed"&&(
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:14,position:"relative",zIndex:2}}>
+          <div className={`mbox ${phase==="idle"?"idle":phase}`} onClick={start} role="button" aria-label="กดเพื่อจุ่มชื่อกรรมการ"
+            style={{cursor:phase==="idle"&&!disabled&&candidates.length?"pointer":"default"}}>
+            <div className="mbox-lid"><div className="mbox-ribbon-v"/><div className="mbox-bow"/></div>
+            <div className="mbox-body"><div className="mbox-ribbon-v"/><span style={{position:"relative"}}>?</span></div>
+          </div>
+          <div style={{height:28,display:"flex",alignItems:"center"}}>
+            {phase==="idle"&&(candidates.length
+              ? <button className="btn ba" onClick={start} disabled={disabled} style={{padding:"7px 20px",fontSize:14,borderRadius:20}}>🎁 กดจุ่มเลย!</button>
+              : <span style={{fontSize:13,color:"#B91C1C",fontWeight:600}}>ไม่มีครูต่างกลุ่มสาระให้จุ่ม</span>)}
+            {phase==="shaking"&&<span style={{fontSize:15,fontWeight:700,color:"#6D28D9",letterSpacing:".02em"}}>🎲 {flicker}</span>}
+            {phase==="opening"&&<span style={{fontSize:15,fontWeight:800,color:"#D97706"}}>✨ ลุ้น... ✨</span>}
+          </div>
+        </div>
+      )}
+      {phase==="revealed"&&drawn&&(<>
+        {burst.map(c=><span key={c.i} className="confetti" style={{background:c.color,"--dx":c.dx,"--dy":c.dy,"--rot":c.rot,animationDelay:`${c.delay}s`}}/>)}
+        <span className="sparkle" style={{left:"18%",top:"22%"}}>✨</span>
+        <span className="sparkle" style={{right:"18%",top:"30%",animationDelay:".5s"}}>⭐</span>
+        <span className="sparkle" style={{left:"24%",bottom:"18%",animationDelay:".9s"}}>⭐</span>
+        <span className="sparkle" style={{right:"22%",bottom:"20%",animationDelay:".3s"}}>✨</span>
+        <div className="draw-card">
+          <div style={{fontSize:12,fontWeight:700,color:"#B45309",letterSpacing:".08em"}}>🎉 ได้กรรมการท่านที่ 3 แล้ว 🎉</div>
+          <div style={{fontSize:22,fontWeight:900,color:"#1E3A8A",margin:"8px 0 6px"}}>{drawn.displayName}</div>
+          {drawn.subjectGroup&&<span style={{fontSize:12,background:"#EDE9FE",color:"#6D28D9",borderRadius:12,padding:"3px 12px",fontWeight:700}}>📚 {drawn.subjectGroup}</span>}
+        </div>
+      </>)}
+    </div>
+  );
+}
+
 function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   const [step,setStep]=useState(1);
   const [subject,setSubject]=useState("");
@@ -1174,8 +1291,10 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   const [roomNum, setRoomNum] = useState("");
   const [physRoom, setPhysRoom] = useState("");
   const [adminId,setAdminId]=useState("");
+  const drawKey=`sv_draw_${currentUser.id}`;
   const [t1Id,setT1Id]=useState("");
-  const [t2Id,setT2Id]=useState("");
+  const [t2Stored,setT2IdRaw]=useState(()=>{ try{ return localStorage.getItem(drawKey)||""; }catch{ return ""; } });
+  const setT2Id=id=>{ setT2IdRaw(id); try{ id?localStorage.setItem(drawKey,id):localStorage.removeItem(drawKey); }catch{ /* ignore */ } };
   const [selDate,setSelDate]=useState("");
   const [selTime,setSelTime]=useState("");
   const [calY,setCalY]=useState(new Date().getFullYear());
@@ -1186,6 +1305,18 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   const todayStr=today();
   const admins=users.filter(u=>u.role==="admin"&&u.approved);
   const teachers=users.filter(u=>u.role==="teacher"&&u.id!==currentUser.id&&u.approved);
+  const myGroup=currentUser.subjectGroup||"";
+  const drawnTeacher=teachers.find(t=>t.id===t2Stored)||null;
+  const t2Id=drawnTeacher?.id||"";
+  // กรรมการท่านที่ 2: ครูในกลุ่มสาระเดียวกัน
+  const sameGroupTeachers=myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers;
+  // กรรมการท่านที่ 3: สุ่มจากครูต่างกลุ่มสาระ — ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว (เมื่อจุ่มครบทุกคนจะเริ่มรอบใหม่)
+  const drawCount={};
+  bookings.forEach(b=>{ if(b.teacher2Drawn&&b.teacher2Id) drawCount[b.teacher2Id]=(drawCount[b.teacher2Id]||0)+1; });
+  const drawPool=teachers.filter(t=>t.id!==t1Id&&(!myGroup||t.subjectGroup!==myGroup));
+  const minDraw=drawPool.length?Math.min(...drawPool.map(t=>drawCount[t.id]||0)):0;
+  const drawCandidates=drawPool.filter(t=>(drawCount[t.id]||0)===minDraw);
+  const drawnStillFree=!!drawnTeacher&&drawPool.some(t=>t.id===t2Id)&&(drawCount[t2Id]||0)===minDraw;
   const blockedTimesFor=date=>TIME_SLOTS.filter(t=>
     bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&b.time===t)||
     userBusy(adminId,date,t,bookings)||userBusy(t1Id,date,t,bookings)||userBusy(t2Id,date,t,bookings)
@@ -1195,20 +1326,23 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   const maxReachableStep = committeeValid&&classInfoValid ? 3 : classInfoValid ? 2 : 1;
   const missingCommittee = [
     ...(!adminId?["ผู้บริหาร 1 ท่าน"]:[]),
-    ...([t1Id,t2Id].filter(Boolean).length<2?[`ครูกรรมการอีก ${2-[t1Id,t2Id].filter(Boolean).length} ท่าน`]:[]),
+    ...(!t1Id?["ครูในกลุ่มสาระ 1 ท่าน"]:[]),
+    ...(!t2Id?["จุ่มครูต่างกลุ่มสาระ 1 ท่าน"]:[]),
   ];
 
   const submit=async()=>{
     if(!selDate||!selTime){setMsg({t:"e",s:"กรุณาเลือกวันที่และเวลา"});return;}
+    if(!drawnStillFree){setT2Id("");setStep(2);setMsg({t:"e",s:"ครูที่จุ่มได้ถูกเลือกเป็นกรรมการโดยผู้อื่นไปแล้ว กรุณาจุ่มกรรมการท่านที่ 3 ใหม่"});return;}
     setSaving(true);
     try {
       const au=users.find(u=>u.id===adminId),t1u=users.find(u=>u.id===t1Id),t2u=users.find(u=>u.id===t2Id);
       const fullClassRoom = `${grade}/${roomNum} (ห้อง ${physRoom.trim()})`;
       const nb={
         id:uid(),teacherId:currentUser.id,teacherName:currentUser.displayName,teacherEmail:currentUser.email,
+        subjectGroup:myGroup,
         subject:subject.trim(),classRoom:fullClassRoom,
         adminId,adminName:au?.displayName||"",teacher1Id:t1Id,teacher1Name:t1u?.displayName||"",
-        teacher2Id:t2Id,teacher2Name:t2u?.displayName||"",
+        teacher2Id:t2Id,teacher2Name:t2u?.displayName||"",teacher2Drawn:true,
         date:selDate,time:selTime,evals:{},createdAt:new Date().toISOString()
       };
       await onSave(nb);
@@ -1285,11 +1419,24 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
 
       {step===2&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคณะกรรมการ</h3>
-        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>ค้นหาแล้วเลือกได้เลย ใช้วิธีเดียวกันทั้งผู้บริหารและครูกรรมการ</p>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>① ผู้บริหาร ② ครูในกลุ่มสาระเดียวกัน ③ จุ่มสุ่มครูต่างกลุ่มสาระ</p>
         <PersonPicker icon="👔" title="ผู้บริหารที่นิเทศ" max={1} showGroupFilter={false}
           people={admins} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
-        <PersonPicker icon="👩‍🏫" title="ครูกรรมการ" max={2} showGroupFilter={true}
-          people={teachers} selectedIds={[t1Id,t2Id].filter(Boolean)} onChange={ids=>{setT1Id(ids[0]||"");setT2Id(ids[1]||"");}}/>
+        {!myGroup&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ บัญชีของคุณยังไม่ได้ระบุกลุ่มสาระ — แสดงครูทั้งหมด (แจ้งผู้ดูแลระบบเพื่อระบุกลุ่มสาระ)</div>}
+        <PersonPicker icon="👩‍🏫" title={`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`} max={1} showGroupFilter={false}
+          people={sameGroupTeachers} selectedIds={t1Id?[t1Id]:[]} onChange={ids=>setT1Id(ids[0]||"")}/>
+        <div style={{background:"#FAF5FF",border:"1px solid #E9D5FF",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4,flexWrap:"wrap"}}>
+            <span style={{fontWeight:700,fontSize:14,color:"#6D28D9"}}>🎁 ครูต่างกลุ่มสาระ (จุ่มสุ่ม)</span>
+            <span style={{fontSize:11.5,fontWeight:700,color:drawnTeacher?"var(--G)":"var(--TS)"}}>เลือกแล้ว {drawnTeacher?1:0}/1</span>
+          </div>
+          <div style={{fontSize:12,color:"#7C3AED",marginBottom:10}}>
+            {drawnTeacher?"ระบบกรอกชื่อเป็นกรรมการท่านที่ 3 ให้อัตโนมัติแล้ว (จุ่มได้ครั้งเดียว)"
+              :!t1Id?"เลือกครูในกลุ่มสาระก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
+              :`กดที่กล่องเพื่อลุ้นรายชื่อ — เหลือให้จุ่ม ${drawCandidates.length} ท่าน (ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว)`}
+          </div>
+          <MysteryDraw candidates={drawCandidates} drawn={drawnTeacher} onDrawn={t=>setT2Id(t.id)} disabled={!t1Id}/>
+        </div>
         {committeeValid
           ? <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#065F46",background:"#D1FAE5",border:"1px solid #A7F3D0",padding:"9px 13px",borderRadius:8,marginTop:2}}>✅ เลือกครบแล้ว พร้อมไปขั้นตอนถัดไป</div>
           : <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#92400E",background:"#FEF3C7",border:"1px solid #FDE68A",padding:"9px 13px",borderRadius:8,marginTop:2}}>⏳ ยังต้องเลือก: {missingCommittee.join(" และ ")}</div>
@@ -1356,7 +1503,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   );
 }
 
-function SummaryPage({currentUser,bookings,structure,users,settings}){
+function SummaryPage({currentUser,bookings,structure,users,settings,term,termPicker}){
   const visible = currentUser.role==="teacher"
     ? bookings.filter(b=>b.teacherId===currentUser.id)
     : bookings;
@@ -1436,7 +1583,7 @@ function SummaryPage({currentUser,bookings,structure,users,settings}){
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `สรุปผลนิเทศ_${settings.schoolName}_${new Date().toLocaleDateString("th-TH").replace(/\//g,"-")}.csv`;
+    a.download = `สรุปผลนิเทศ_${settings.schoolName}_${term?`ภาค${term.term}-${term.year}_`:""}${new Date().toLocaleDateString("th-TH").replace(/\//g,"-")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1581,7 +1728,7 @@ ${!isTeacher ? `
   return(
     <div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16,flexWrap:"wrap",gap:10}}>
-        <PageHeader icon="📊" title={currentUser.role==="teacher"?"ผลการนิเทศของฉัน":"สรุปผลการนิเทศทั้งหมด"} subtitle={`ทั้งหมด ${sorted.length} รายการ | ประเมินครบ ${sorted.filter(isFullyEval).length} รายการ`}/>
+        <PageHeader icon="📊" title={currentUser.role==="teacher"?"ผลการนิเทศของฉัน":"สรุปผลการนิเทศทั้งหมด"} subtitle={`${term?termLabel(term)+" · ":""}ทั้งหมด ${sorted.length} รายการ | ประเมินครบ ${sorted.filter(isFullyEval).length} รายการ`} right={termPicker}/>
         {sorted.length>0&&<button onClick={exportExcel} className="btn bg" style={{padding:"9px 18px",fontSize:13,whiteSpace:"nowrap"}}>📥 ส่งออก Excel</button>}
       </div>
       <div className="card" style={{padding:0,overflow:"hidden"}}>
@@ -1703,9 +1850,39 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
   const [blocked, setBlocked] = useState([...blockedDates]);
   const [bdSaving, setBdSaving] = useState(false);
 
+  const [termList, setTermList] = useState(()=>sortTerms(settings.terms).map(t=>({...t})));
+  const [termSaving, setTermSaving] = useState(false);
+  const [termMsg, setTermMsg] = useState(null);
+  const thisBE = new Date().getFullYear()+543;
+  const addTerm = () => {
+    const latest = sortTerms(termList)[0];
+    const next = latest ? (latest.term===1?{year:latest.year,term:2}:{year:String(Number(latest.year)+1),term:1}) : {year:String(thisBE),term:1};
+    setTermList(prev=>[{id:"tm_"+uid(),...next,start:"",end:""},...prev]);
+  };
+  const updateTerm = (id,field,val) => setTermList(prev=>prev.map(t=>t.id===id?{...t,[field]:val}:t));
+  const removeTerm = (id) => { if(!confirm("ลบภาคเรียนนี้? (ข้อมูลการนิเทศไม่ถูกลบ)")) return; setTermList(prev=>prev.filter(t=>t.id!==id)); };
+  const saveTerms = async () => {
+    for(const t of termList){
+      if(!/^\d{4}$/.test(String(t.year))||!t.start||!t.end) { setTermMsg({t:"e",s:"กรุณากรอกปีการศึกษา (พ.ศ. 4 หลัก) วันเริ่มต้น และวันสิ้นสุดให้ครบทุกภาคเรียน"}); return; }
+      if(t.start>t.end) { setTermMsg({t:"e",s:`${termLabel(t)}: วันเริ่มต้นต้องไม่หลังวันสิ้นสุด`}); return; }
+    }
+    const sorted = sortTerms(termList);
+    for(let i=0;i<sorted.length-1;i++){
+      if(sorted[i+1].end>=sorted[i].start){ setTermMsg({t:"e",s:`ช่วงวันของ ${termLabel(sorted[i+1])} และ ${termLabel(sorted[i])} ทับซ้อนกัน`}); return; }
+    }
+    const dup = sorted.find((t,i)=>sorted.some((u,j)=>j!==i&&String(u.year)===String(t.year)&&Number(u.term)===Number(t.term)));
+    if(dup){ setTermMsg({t:"e",s:`${termLabel(dup)} ซ้ำกัน`}); return; }
+    setTermSaving(true);
+    await onSaveSettings({...settings,terms:sorted.map(t=>({id:t.id,year:String(t.year),term:Number(t.term),start:t.start,end:t.end}))});
+    setTermList(sorted);
+    setTermMsg({t:"s",s:"✅ บันทึกภาคเรียนเรียบร้อยแล้ว"});
+    setTimeout(()=>setTermMsg(null),3000);
+    setTermSaving(false);
+  };
+
   const saveGeneral = async () => {
     setSaving(true);
-    await onSaveSettings({schoolName:sName.trim(),domain:sDomain.trim(),logo:sLogo.trim()||null});
+    await onSaveSettings({...settings,schoolName:sName.trim(),domain:sDomain.trim(),logo:sLogo.trim()||null});
     setMsg("✅ บันทึกการตั้งค่าเรียบร้อยแล้ว");
     setTimeout(()=>setMsg(""),3000);
     setSaving(false);
@@ -1722,9 +1899,9 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
 
   return(
     <div>
-      <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน โครงสร้างการประเมิน และวันหยุด"/>
+      <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div style={{display:"flex",gap:0,borderBottom:"2px solid var(--BD)",marginBottom:20}}>
-        {[["general","🏫 ทั่วไป"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -1737,6 +1914,42 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
           {sLogo&&<div style={{marginBottom:14}}><img src={sLogo} style={{width:80,height:80,borderRadius:12,objectFit:"cover",border:"2px solid var(--BD)"}} onError={e=>{e.target.style.display="none";}}/></div>}
           {msg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{msg}</div>}
           <button onClick={saveGeneral} disabled={saving} className="btn bp">💾 {saving?"กำลังบันทึก...":"บันทึกการตั้งค่า"}</button>
+        </div>
+      )}
+      {tab==="terms"&&(
+        <div className="card" style={{maxWidth:760}}>
+          <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ภาคเรียน / ปีการศึกษา</h3>
+          <p style={{fontSize:13,color:"var(--TS)",marginBottom:16}}>กำหนดช่วงวันของแต่ละภาคเรียน ระบบจะแยกข้อมูลการนิเทศ (Dashboard, สรุปผล, ตาราง) ตามวันที่นิเทศที่อยู่ในช่วงนั้น</p>
+          {termList.length===0&&<div style={{padding:"18px",textAlign:"center",color:"var(--TS)",fontSize:13,background:"#F9FAFB",borderRadius:10,marginBottom:12}}>ยังไม่ได้กำหนดภาคเรียน — กด "เพิ่มภาคเรียน" เพื่อเริ่ม</div>}
+          <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:14}}>
+            {termList.map(t=>(
+              <div key={t.id} style={{display:"flex",gap:10,alignItems:"flex-end",flexWrap:"wrap",background:t.id===defaultTermId(termList)?"#EEF2FF":"#F9FAFB",borderRadius:10,padding:"12px 14px",border:"1px solid var(--BD)"}}>
+                <div className="frow" style={{marginBottom:0,width:110}}>
+                  <label className="flbl">ภาคเรียนที่</label>
+                  <select className="inp" value={t.term} onChange={e=>updateTerm(t.id,"term",Number(e.target.value))}>
+                    <option value={1}>1</option><option value={2}>2</option>
+                  </select>
+                </div>
+                <div className="frow" style={{marginBottom:0,width:120}}>
+                  <label className="flbl">ปีการศึกษา (พ.ศ.)</label>
+                  <input className="inp" inputMode="numeric" maxLength={4} value={t.year} onChange={e=>updateTerm(t.id,"year",e.target.value.replace(/\D/g,""))} placeholder={String(thisBE)}/>
+                </div>
+                <div className="frow" style={{marginBottom:0,flex:"1 1 150px"}}>
+                  <label className="flbl">วันเริ่มต้น</label>
+                  <input className="inp" type="date" value={t.start} onChange={e=>updateTerm(t.id,"start",e.target.value)}/>
+                </div>
+                <div className="frow" style={{marginBottom:0,flex:"1 1 150px"}}>
+                  <label className="flbl">วันสิ้นสุด</label>
+                  <input className="inp" type="date" value={t.end} onChange={e=>updateTerm(t.id,"end",e.target.value)}/>
+                </div>
+                <button onClick={()=>removeTerm(t.id)} className="btn br" style={{padding:"9px 11px",fontSize:12}} aria-label="ลบภาคเรียน">🗑️</button>
+                {t.start&&t.end&&<div style={{width:"100%",fontSize:12,color:"var(--TS)"}}>{termLabel(t)}: {fmtDate(t.start)} – {fmtDate(t.end)}{t.id===defaultTermId(termList)&&<b style={{color:"var(--P)"}}> · ภาคเรียนปัจจุบัน</b>}</div>}
+              </div>
+            ))}
+          </div>
+          <button onClick={addTerm} className="btn bx" style={{width:"100%",padding:"11px",border:"2px dashed #C7D2FE",marginBottom:14}}>➕ เพิ่มภาคเรียน</button>
+          {termMsg&&<div style={{color:termMsg.t==="s"?"var(--G)":"var(--R)",fontWeight:700,fontSize:13,marginBottom:10}}>{termMsg.s}</div>}
+          <button onClick={saveTerms} disabled={termSaving} className="btn bp">💾 {termSaving?"กำลังบันทึก...":"บันทึกภาคเรียน"}</button>
         </div>
       )}
       {tab==="structure"&&(
@@ -2161,6 +2374,7 @@ export default function App() {
   const [page,         setPage        ] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settings,     setSettings    ] = useState(DEF_SETTINGS);
+  const [termSel,      setTermSel     ] = useState(null);
   const [structure,    setStructure   ] = useState(DEF_STRUCTURE);
   const [bookings,     setBookings    ] = useState([]);
   const [blockedDates, setBlockedDates] = useState([]);
@@ -2178,8 +2392,10 @@ export default function App() {
     })();
   },[]);
 
+  const terms = settings.terms||[];
+  const earliestTermStart = terms.reduce((m,t)=>t.start&&t.start<m?t.start:m, getStartOfAcademicYear());
   useEffect(()=>{
-    const startDate = getStartOfAcademicYear();
+    const startDate = earliestTermStart;
     const recentBookingsQuery = query(bkCol(), where("date", ">=", startDate));
     const unsub = onSnapshot(recentBookingsQuery, (snap)=>{
       const bks=snap.docs.map(d=>({...d.data(),id:d.id}));
@@ -2187,7 +2403,7 @@ export default function App() {
       setBookings(bks);
     });
     return ()=>unsub();
-  },[]);
+  },[earliestTermStart]);
 
   useEffect(()=>{
     const unsub = onSnapshot(usersCol(),(snap)=>{
@@ -2233,6 +2449,10 @@ export default function App() {
   },[currentUser,bookings]);
 
   const navItems=getNav();
+  const termId = termSel ?? defaultTermId(terms);
+  const activeTerm = terms.find(t=>t.id===termId)||null;
+  const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
+  const termPicker = <TermPicker terms={terms} value={activeTerm?activeTerm.id:""} onChange={setTermSel}/>;
   const pendingCount=currentUser?bookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
     (hasRole(currentUser,"sysadmin")||b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
@@ -2311,11 +2531,11 @@ export default function App() {
       <main style={{maxWidth:1100,margin:"0 auto",padding:currentUser?"24px 14px 60px":"0"}}>
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&(<div key={page} className="page-fade">
-          {page==="dashboard"                                   &&<DashboardPage bookings={bookings} users={users} structure={structure} settings={settings}/>}
+          {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} onSave={addBooking} onDelete={deleteBooking}/>}
-          {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={bookings} structure={structure} users={users} settings={settings}/>}
+          {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={bookings} structure={structure} onSaveBooking={updateBooking}/>}
-          {page==="schedule"                                    &&<ScheduleSummary bookings={bookings} users={users}/>}
+          {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
           {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked}/>}
           {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
