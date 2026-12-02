@@ -451,6 +451,17 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
   .topbar-title{font-size:16px;}
   .tb-clock{display:none;}
 }
+.bottom-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:320;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid #E2E8F0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;}
+.bottom-nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:none;cursor:pointer;color:#64748B;padding:4px 2px;min-width:0;}
+.bottom-nav button.active{color:#1D4ED8;font-weight:700;}
+.bn-ic{position:relative;font-size:19px;line-height:1.2;}
+.bottom-nav button.active .bn-ic{filter:drop-shadow(0 2px 4px rgba(37,99,235,.35));}
+.bn-lb{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.bn-badge{position:absolute;top:-4px;right:-12px;background:#F59E0B;color:#1a0000;border-radius:20px;padding:0 5px;font-size:9.5px;font-weight:800;}
+@media(max-width:860px){
+  .bottom-nav{display:flex;}
+  .app-content{padding-bottom:92px!important;}
+}
 @media print{
   .np{display:none!important;}
   .app-main{margin-left:0!important;}
@@ -584,193 +595,92 @@ function LoginPage({users,settings,onLogin}){
     } catch (error) { setErr("เกิดข้อผิดพลาดในการลงทะเบียน"); }
   };
 
-  const inputStyle = {
-    width:"100%", padding:"10px 12px",
-    border:"1.5px solid #D1D5DB", borderRadius:8,
-    fontSize:14, fontFamily:"var(--font-th)",
-    background:"#fff", color:"#1F2937",
-    outline:"none", transition:"border-color .2s, box-shadow .2s"
-  };
+  const curTerm = termOfDate(today(), settings.terms);
+  const [nowText, setNowText] = useState(()=>new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"}));
+  useEffect(()=>{ const t=setInterval(()=>setNowText(new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})),30000); return ()=>clearInterval(t); },[]);
+  const submit = isRegister?doRegister:doLogin;
+  const onEnter = e => { if(e.key==="Enter") submit(); };
 
   return(
-    <div style={{
-      display:"flex", alignItems:"center", justifyContent:"center",
-      minHeight:"100vh", background:"#F5F7FE",
-      fontFamily:"var(--font-th)", padding:"20px"
-    }}>
+    <div className="login-bg">
       <style>{`
-        @keyframes loginFadeIn {
-          from { opacity:0; transform:translateY(18px); }
-          to   { opacity:1; transform:translateY(0); }
-        }
-        @keyframes shake {
-          0%,100% { transform:translateX(0); }
-          25%     { transform:translateX(-5px); }
-          75%     { transform:translateX(5px); }
-        }
-        .lp-input:focus { border-color:#1E3A8A !important; box-shadow:0 0 0 3px rgba(30,58,138,.12) !important; }
-        @media(max-width:600px){
-          .lp-card { flex-direction:column !important; }
-          .lp-left { min-height:180px !important; flex:none !important; border-radius:16px 16px 0 0 !important; padding:28px 24px !important; }
-          .lp-right { padding:28px 24px !important; }
-        }
+        @import url('https://fonts.googleapis.com/css2?family=Sriracha&display=swap');
+        @keyframes loginFadeIn { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:none; } }
+        .login-bg{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;
+          background-image:radial-gradient(circle at 15% 20%,rgba(14,165,233,.35),transparent 40%),radial-gradient(circle at 85% 80%,rgba(37,99,235,.35),transparent 45%),linear-gradient(135deg,#0F1A3D 0%,#1E3A8A 100%);}
+        .lp-slogan{font-family:'Sriracha',var(--font-th);color:#FCD34D;text-align:center;line-height:1.2;font-size:clamp(1.6rem,6.2vw,2.2rem);transform:rotate(-4deg);text-shadow:0 2px 12px rgba(0,0,0,.35);margin:0 0 14px;}
+        .lp-slogan small{display:block;font-size:.66em;color:#E0E7FF;transform:rotate(2deg);margin-top:2px;}
+        .lp-card{width:100%;max-width:420px;background:#fff;border-radius:22px;padding:22px 26px 20px;box-shadow:0 24px 60px -18px rgba(2,6,23,.6);animation:loginFadeIn .45s ease-out;}
+        .lp-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;border-radius:99px;padding:3px 11px;}
+        .lp-field{position:relative;margin-bottom:12px;}
+        .lp-field .lp-ic{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-size:15px;opacity:.55;pointer-events:none;}
+        .lp-input{width:100%;padding:11px 14px 11px 40px;border:1.5px solid #CBD5E1;border-radius:14px;font-size:14.5px;background:#fff;color:#1E293B;outline:none;transition:border-color .2s,box-shadow .2s;}
+        .lp-input:focus{border-color:#2563EB;box-shadow:0 0 0 3px rgba(37,99,235,.18);}
+        .lp-btn{width:100%;padding:12px;border:none;border-radius:14px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#1E3A8A 0%,#2563EB 55%,#0EA5E9 100%);box-shadow:0 10px 22px -10px rgba(30,58,138,.7);transition:filter .15s;}
+        .lp-btn:hover{filter:brightness(1.08);}
+        .lp-link{background:none;border:none;color:#1D4ED8;text-decoration:underline;cursor:pointer;font-size:13px;padding:0;}
       `}</style>
 
-      <div className="lp-card" style={{
-        display:"flex", width:"100%", maxWidth:820,
-        borderRadius:20, overflow:"hidden",
-        boxShadow:"0 24px 64px rgba(30,58,138,.18)",
-        animation:"loginFadeIn .5s ease-out"
-      }}>
+      <div className="lp-slogan" aria-hidden="true">ร่วมนิเทศ ร่วมพัฒนา<small>ยกระดับการเรียนรู้สู่คุณภาพ</small></div>
 
-        {/* ── Left blue panel ── */}
-        <div className="lp-left" style={{
-          flex:"0 0 40%", minHeight:520,
-          background:"linear-gradient(160deg, #1E3A8A 0%, #1E2F6B 100%)",
-          display:"flex", flexDirection:"column",
-          alignItems:"center", justifyContent:"center",
-          padding:"40px 28px", color:"#fff",
-          position:"relative", overflow:"hidden"
-        }}>
-          <div style={{position:"absolute",top:"-60px",right:"-60px",width:200,height:200,borderRadius:"50%",background:"rgba(255,255,255,.06)"}}/>
-          <div style={{position:"absolute",bottom:"-80px",left:"-40px",width:240,height:240,borderRadius:"50%",background:"rgba(255,255,255,.05)"}}/>
-
-          <p style={{fontSize:13,fontWeight:400,opacity:.75,marginBottom:2,letterSpacing:1}}>Hello,</p>
-          <p style={{fontSize:20,fontWeight:700,marginBottom:24}}>ยินดีต้อนรับ!</p>
-
-          <div style={{
-            width:76, height:76, borderRadius:"50%",
-            background:"rgba(255,255,255,.15)", border:"2px solid rgba(255,255,255,.35)",
-            display:"flex", alignItems:"center", justifyContent:"center",
-            marginBottom:16, fontSize:34, flexShrink:0
-          }}>
+      <div className="lp-card">
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <div style={{width:58,height:58,borderRadius:"50%",background:"linear-gradient(135deg,#E0F2FE,#DBEAFE)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,overflow:"hidden",boxShadow:"0 0 0 4px #fff, 0 2px 8px rgba(15,26,61,.18)",fontSize:28}}>
             {settings.logo
-              ? <img src={settings.logo} style={{width:56,height:56,borderRadius:"50%",objectFit:"cover"}} onError={e=>e.target.style.display="none"}/>
-              : "✈️"}
+              ? <img src={settings.logo} alt="" style={{width:"100%",height:"100%",objectFit:"contain",padding:3}} onError={e=>e.target.style.display="none"}/>
+              : "🏫"}
           </div>
-
-          <p style={{fontWeight:700,fontSize:16,textAlign:"center",marginBottom:6,lineHeight:1.4}}>
-            {settings.schoolName}
-          </p>
-          <p style={{fontSize:12,opacity:.65,textAlign:"center",lineHeight:1.7,maxWidth:190,marginBottom:28}}>
-            ระบบนิเทศการสอน<br/>โรงเรียนบ้านหมี่วิทยา
-          </p>
-
-          <button
-            onClick={()=>{setIsRegister(false);setErr("");setMsg("");}}
-            style={{
-              background:"none", border:"1.5px solid rgba(255,255,255,.5)",
-              color:"#fff", padding:"8px 20px", borderRadius:8,
-              cursor:"pointer", fontFamily:"var(--font-th)", fontSize:13,
-              fontWeight:600, letterSpacing:.5, transition:"background .2s",
-              display:"flex", alignItems:"center", gap:6
-            }}
-            onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.15)"}
-            onMouseLeave={e=>e.currentTarget.style.background="none"}
-          >
-            เข้าสู่ระบบ ▶
-          </button>
+          <div style={{minWidth:0,lineHeight:1.3}}>
+            <div style={{fontWeight:800,fontSize:17,color:"#172554"}}>ระบบนิเทศการสอน</div>
+            <div style={{fontWeight:800,fontSize:17,color:"#2563EB"}}>{isRegister?"ลงทะเบียนบัญชีใหม่":"เข้าสู่ระบบ"}</div>
+            <div style={{fontSize:12,color:"#64748B",marginTop:1}}>{settings.schoolName}</div>
+          </div>
+        </div>
+        <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:6,margin:"12px 0 14px"}}>
+          {curTerm&&<span className="lp-chip" style={{background:"#E0F2FE",color:"#0369A1"}}>📆 ภาคเรียนที่ {curTerm.term}/{curTerm.year}</span>}
+          <span className="lp-chip" style={{background:"#F1F5F9",color:"#475569"}}>🕘 {fmtDate(today())} · {nowText} น.</span>
         </div>
 
-        {/* ── Right white form panel ── */}
-        <div className="lp-right" style={{
-          flex:1, background:"#fff",
-          display:"flex", flexDirection:"column",
-          justifyContent:"center", padding:"36px 36px"
-        }}>
-          <h2 style={{fontSize:19,fontWeight:700,color:"#1F2937",marginBottom:22}}>
-            {isRegister ? "สร้างบัญชีใหม่" : "เข้าสู่ระบบ"}
-          </h2>
+        {err&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:12,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600,animation:"shake .4s"}}>⚠️ {err}</div>}
+        {msg&&<div style={{background:"#D1FAE5",color:"#065F46",borderRadius:12,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>✅ {msg}</div>}
 
-          {err&&(
-            <div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:8,padding:"10px 14px",marginBottom:14,fontSize:13,fontWeight:600,border:"1px solid #FCA5A5",animation:"shake .4s"}}>
-              ⚠️ {err}
-            </div>
-          )}
-          {msg&&(
-            <div style={{background:"#D1FAE5",color:"#065F46",borderRadius:8,padding:"10px 14px",marginBottom:14,fontSize:13,fontWeight:600,border:"1px solid #6EE7B7"}}>
-              ✅ {msg}
-            </div>
-          )}
-
-          {isRegister && (
-            <div style={{marginBottom:13}}>
-              <label style={{fontSize:12,fontWeight:700,color:"#374151",display:"block",marginBottom:5}}>ชื่อ-สกุล</label>
-              <input className="lp-input" type="text" value={displayName}
-                onChange={e=>{setDisplayName(e.target.value);setErr("");}}
-                placeholder="เช่น ครูนภา สวัสดี"
-                style={inputStyle}/>
-            </div>
-          )}
-
-          <div style={{marginBottom:13}}>
-            <label style={{fontSize:12,fontWeight:700,color:"#374151",display:"block",marginBottom:5}}>อีเมลโรงเรียน</label>
-            <input className="lp-input" type="email" value={email}
-              onChange={e=>{setEmail(e.target.value);setErr("");}}
-              onKeyDown={e=>e.key==="Enter"&&(isRegister?doRegister():doLogin())}
-              placeholder={`yourname@${domain}`}
-              style={inputStyle}/>
+        {isRegister&&(
+          <div className="lp-field">
+            <span className="lp-ic">👤</span>
+            <input className="lp-input" type="text" value={displayName} aria-label="ชื่อ-สกุล"
+              onChange={e=>{setDisplayName(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder="ชื่อ-สกุล เช่น นภา สวัสดี"/>
           </div>
+        )}
+        <div className="lp-field">
+          <span className="lp-ic">✉️</span>
+          <input className="lp-input" type="email" value={email} aria-label="อีเมลโรงเรียน" autoComplete="username"
+            onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={`อีเมลโรงเรียน (yourname@${domain})`}/>
+        </div>
+        <div className="lp-field">
+          <span className="lp-ic">🔒</span>
+          <input className="lp-input" type={show?"text":"password"} value={pw} aria-label="รหัสผ่าน" autoComplete={isRegister?"new-password":"current-password"}
+            onChange={e=>{setPw(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder="รหัสผ่าน" style={{paddingRight:44}}/>
+          <button type="button" onClick={()=>setShow(!show)} aria-label={show?"ซ่อนรหัสผ่าน":"แสดงรหัสผ่าน"}
+            style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:16,opacity:.55,padding:0,lineHeight:1}}>{show?"🙈":"👁️"}</button>
+        </div>
+        {isRegister&&(
+          <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,fontSize:13,color:"#475569",cursor:"pointer"}}>
+            <input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)} style={{width:16,height:16,accentColor:"#2563EB"}}/>
+            ฉันยอมรับ <span style={{color:"#1D4ED8",fontWeight:600}}>เงื่อนไขการใช้งาน</span>
+          </label>
+        )}
 
-          <div style={{marginBottom:isRegister?13:18}}>
-            <label style={{fontSize:12,fontWeight:700,color:"#374151",display:"block",marginBottom:5}}>รหัสผ่าน</label>
-            <div style={{position:"relative"}}>
-              <input className="lp-input" type={show?"text":"password"} value={pw}
-                onChange={e=>{setPw(e.target.value);setErr("");}}
-                onKeyDown={e=>e.key==="Enter"&&(isRegister?doRegister():doLogin())}
-                placeholder="กรอกรหัสผ่าน"
-                style={{...inputStyle,paddingRight:40}}/>
-              <button onClick={()=>setShow(!show)} style={{
-                position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",
-                background:"none",border:"none",cursor:"pointer",fontSize:16,opacity:.5,padding:0,lineHeight:1
-              }}>{show?"🙈":"👁️"}</button>
-            </div>
-          </div>
+        <button className="lp-btn" onClick={submit} style={{marginTop:isRegister?0:4}}>{isRegister?"📝 ลงทะเบียน":"➜ เข้าสู่ระบบ"}</button>
 
-          {isRegister && (
-            <div style={{display:"flex",alignItems:"flex-start",gap:8,marginBottom:18}}>
-              <input type="checkbox" id="lp-terms" checked={agreed} onChange={e=>setAgreed(e.target.checked)}
-                style={{marginTop:2,accentColor:"#1E3A8A",cursor:"pointer",flexShrink:0}}/>
-              <label htmlFor="lp-terms" style={{fontSize:12,color:"#6B7280",cursor:"pointer",lineHeight:1.5}}>
-                ฉันยอมรับ <span style={{color:"#1E3A8A",fontWeight:600}}>เงื่อนไขการใช้งาน</span>
-              </label>
-            </div>
-          )}
-
-          <div style={{display:"flex",gap:10}}>
-            <button
-              onClick={()=>{setIsRegister(!isRegister);setErr("");setMsg("");}}
-              style={{
-                flex:1, padding:"11px", fontSize:14, fontWeight:600,
-                fontFamily:"var(--font-th)", background:"#fff", color:"#374151",
-                border:"1.5px solid #D1D5DB", borderRadius:8, cursor:"pointer",
-                transition:"background .18s"
-              }}
-              onMouseEnter={e=>e.currentTarget.style.background="#F9FAFB"}
-              onMouseLeave={e=>e.currentTarget.style.background="#fff"}
-            >
-              {isRegister ? "เข้าสู่ระบบ" : "ลงทะเบียน"}
-            </button>
-            <button
-              onClick={isRegister?doRegister:doLogin}
-              style={{
-                flex:1, padding:"11px", fontSize:14, fontWeight:700,
-                fontFamily:"var(--font-th)", background:"#1E3A8A", color:"#fff",
-                border:"none", borderRadius:8, cursor:"pointer",
-                boxShadow:"0 4px 14px rgba(30,58,138,.3)", transition:"background .18s"
-              }}
-              onMouseEnter={e=>e.currentTarget.style.background="#1E2F6B"}
-              onMouseLeave={e=>e.currentTarget.style.background="#1E3A8A"}
-            >
-              {isRegister ? "ลงทะเบียน" : "เข้าสู่ระบบ"}
-            </button>
-          </div>
-
-          <p style={{marginTop:14,fontSize:11,color:"#9CA3AF",textAlign:"center"}}>
-            สำหรับบุคลากร @{domain} เท่านั้น
-          </p>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginTop:14,flexWrap:"wrap"}}>
+          <button className="lp-link" onClick={()=>{setIsRegister(!isRegister);setErr("");setMsg("");}}>
+            {isRegister?"มีบัญชีแล้ว? เข้าสู่ระบบ":"ยังไม่มีบัญชี? ลงทะเบียน"}
+          </button>
+          <span style={{fontSize:11.5,color:"#94A3B8"}}>สำหรับบุคลากร @{domain}</span>
         </div>
       </div>
+
+      <div style={{marginTop:18,fontSize:12,color:"rgba(224,231,255,.65)",textAlign:"center",lineHeight:1.6}}>กลุ่มบริหารวิชาการ · {settings.schoolName}</div>
     </div>
   );
 }
@@ -3100,7 +3010,7 @@ export default function App() {
   ).length:0;
 
   if(!loaded) return(
-    <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F5F7FE",fontFamily:"var(--font-th)"}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",fontFamily:"var(--font-th)",backgroundImage:"radial-gradient(circle at 15% 20%,rgba(14,165,233,.35),transparent 40%),radial-gradient(circle at 85% 80%,rgba(37,99,235,.35),transparent 45%),linear-gradient(135deg,#0F1A3D 0%,#1E3A8A 100%)"}}>
       <div style={{background:"#fff",borderRadius:20,padding:"40px 56px",boxShadow:"0 24px 64px rgba(30,58,138,.18)",textAlign:"center",animation:"loginFadeIn .5s ease-out"}}>
         <style>{`@keyframes loginFadeIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}`}</style>
         <div style={{width:60,height:60,borderRadius:16,background:"linear-gradient(135deg,#1E3A8A,#1E2F6B)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,margin:"0 auto 16px",boxShadow:"0 8px 24px rgba(30,58,138,.3)"}}>🏫</div>
@@ -3157,7 +3067,7 @@ export default function App() {
           </div>
         </header>
       )}
-      <main style={{maxWidth:1180,margin:"0 auto",padding:currentUser?"20px 18px 60px":"0"}}>
+      <main className={currentUser?"app-content":""} style={currentUser?{maxWidth:1180,margin:"0 auto",padding:"20px 18px 60px"}:undefined}>
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
@@ -3171,6 +3081,19 @@ export default function App() {
         </div>)}
       </main>
       </div>
+      {currentUser&&(
+        <nav className="bottom-nav np" aria-label="เมนูลัด">
+          {navItems.slice(0,4).map(([id,icon,lb])=>(
+            <button key={id} className={page===id?"active":""} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+              <span className="bn-ic">{icon}{id==="evaluate"&&pendingCount>0&&<span className="bn-badge">{pendingCount}</span>}</span>
+              <span className="bn-lb">{lb.split(" / ")[0]}</span>
+            </button>
+          ))}
+          <button className={mobileMenuOpen?"active":""} onClick={()=>setMobileMenuOpen(o=>!o)}>
+            <span className="bn-ic">☰</span><span className="bn-lb">เมนู</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 }
