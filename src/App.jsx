@@ -1259,9 +1259,13 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled}){
             <div className="mbox-lid"><div className="mbox-ribbon-v"/><div className="mbox-bow"/></div>
             <div className="mbox-body"><div className="mbox-ribbon-v"/><span style={{position:"relative"}}>?</span></div>
           </div>
-          <div style={{height:28,display:"flex",alignItems:"center"}}>
+          <div style={{minHeight:36,display:"flex",alignItems:"center"}}>
             {phase==="idle"&&(candidates.length
-              ? <button className="btn ba" onClick={start} disabled={disabled} style={{padding:"7px 20px",fontSize:14,borderRadius:20}}>🎁 กดจุ่มเลย!</button>
+              ? <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}>
+                  <button className="btn ba" onClick={start} disabled={disabled} style={{padding:"7px 20px",fontSize:14,borderRadius:20}}>🎁 กดจุ่มเลย!</button>
+                  <button className="btn" onClick={start} disabled={disabled} aria-label="สุ่มกรรมการท่านที่ 3"
+                    style={{padding:"7px 20px",fontSize:14,borderRadius:20,background:"linear-gradient(135deg,#A855F7,#6D28D9)",color:"#fff",boxShadow:"0 3px 12px rgba(109,40,217,.35)"}}>🎲 Random</button>
+                </div>
               : <span style={{fontSize:13,color:"#B91C1C",fontWeight:600}}>ไม่มีครูต่างกลุ่มสาระให้จุ่ม</span>)}
             {phase==="shaking"&&<span style={{fontSize:15,fontWeight:700,color:"#6D28D9",letterSpacing:".02em"}}>🎲 {flicker}</span>}
             {phase==="opening"&&<span style={{fontSize:15,fontWeight:800,color:"#D97706"}}>✨ ลุ้น... ✨</span>}
