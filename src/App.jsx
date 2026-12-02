@@ -322,11 +322,12 @@ button,input,select,textarea{font-family:inherit;}
   --P:#1E3A8A;--PD:#1E2F6B;--PL:#EEF2FF;
   --A:#F59E0B;--AD:#D97706;
   --G:#16A34A;--R:#DC2626;
-  --T:#1F2937;--TS:#6B7280;--BD:#D9E0F5;--BG:#F5F7FE;--W:#FFFFFF;
-  --radius-lg:16px;--radius-md:12px;--radius-sm:9px;
-  --shadow-card: 0 2px 10px rgba(30,58,138,.06), 0 1px 3px rgba(0,0,0,.03);
-  --shadow-hover: 0 14px 34px rgba(30,58,138,.13), 0 3px 8px rgba(0,0,0,.05);
-  --border-card: 1px solid rgba(30,58,138,.07);
+  --T:#1E293B;--TS:#64748B;--BD:#E2E8F0;--BG:#F1F5F9;--W:#FFFFFF;
+  --radius-lg:20px;--radius-md:14px;--radius-sm:12px;
+  --shadow-card: 0 10px 30px -12px rgba(15,26,61,.18);
+  --shadow-hover: 0 16px 36px -12px rgba(15,26,61,.26);
+  --border-card: 1px solid rgba(15,26,61,.04);
+  --grad: linear-gradient(135deg,#1E3A8A 0%,#2563EB 55%,#0EA5E9 100%);
 }
 body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-height:100vh;}
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -365,8 +366,8 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 18px;border-radius:var(--radius-sm);border:none;cursor:pointer;font-family:var(--font-th);font-size:14px;font-weight:600;transition:all .18s;white-space:nowrap;letter-spacing:.01em;min-height:40px;}
 .btn:active{transform:scale(.97);}
 .btn:disabled{opacity:.45;cursor:not-allowed;}
-.bp{background:linear-gradient(135deg,var(--P),var(--PD));color:#fff;box-shadow:0 3px 12px rgba(30,58,138,.30);}
-.bp:hover:not(:disabled){background:linear-gradient(135deg,#2547b0,var(--P));box-shadow:0 5px 18px rgba(30,58,138,.38);}
+.bp{background:var(--grad);color:#fff;box-shadow:0 6px 16px -6px rgba(37,99,235,.55);}
+.bp:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 8px 20px -6px rgba(37,99,235,.6);}
 .ba{background:var(--A);color:#422006;}
 .ba:hover:not(:disabled){background:var(--AD);}
 .bg{background:var(--G);color:#fff;box-shadow:0 2px 8px rgba(22,163,74,.22);}
@@ -390,7 +391,7 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 .rt-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;display:inline-block;margin-right:6px;box-shadow:0 0 0 2px rgba(34,197,94,.25);animation:pulse 2s infinite;}
 .score-btn{width:40px;height:40px;border-radius:50%;border:2px solid var(--BD);background:var(--W);cursor:pointer;font-family:var(--font-th);font-size:14px;font-weight:700;transition:all .15s;color:var(--TS);}
 .score-btn:hover:not(:disabled){border-color:var(--P);color:var(--P);background:var(--PL);transform:scale(1.08);}
-.score-btn.active{background:linear-gradient(135deg,var(--P),var(--PD));color:#fff;border-color:var(--P);box-shadow:0 2px 10px rgba(30,58,138,.35);}
+.score-btn.active{background:var(--grad);color:#fff;border-color:var(--P);box-shadow:0 2px 10px rgba(30,58,138,.35);}
 .score-btn:disabled{opacity:.4;cursor:not-allowed;}
 .progress-bar{height:8px;border-radius:99px;background:#E5E7EB;overflow:hidden;}
 .progress-fill{height:100%;border-radius:99px;transition:width .6s cubic-bezier(.4,0,.2,1);}
@@ -417,8 +418,42 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 @media(max-width:480px){
   .step-lbl{display:none;}
 }
+/* ── โครงหน้า: แถบเมนูด้านซ้าย + หัวหน้าแบบบาง ── */
+.sidebar{position:fixed;top:0;bottom:0;left:0;width:248px;z-index:400;display:flex;flex-direction:column;color:#fff;background:linear-gradient(180deg,#0F1A3D 0%,#1E3A8A 60%,#1E40AF 100%);box-shadow:4px 0 24px rgba(15,26,61,.18);transition:transform .22s ease;}
+.side-brand{display:flex;align-items:center;gap:12px;padding:16px 16px 14px;border-bottom:1px solid rgba(255,255,255,.1);}
+.side-logo{width:48px;height:48px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.25);}
+.side-logo img{width:100%;height:100%;object-fit:contain;padding:2px;}
+.side-line2{font-weight:700;font-size:15px;color:#7DD3FC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.side-user{display:flex;align-items:center;gap:10px;margin:12px 12px 4px;padding:9px 12px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);}
+.side-avatar{width:34px;height:34px;border-radius:50%;background:rgba(125,211,252,.22);color:#E0F2FE;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;}
+.side-nav{flex:1;overflow-y:auto;padding:8px 12px;display:flex;flex-direction:column;gap:2px;}
+.side-nav::-webkit-scrollbar{width:6px;}
+.side-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.25);border-radius:6px;}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:none;border-radius:12px;background:transparent;color:#E0E7FF;font-size:14px;font-weight:500;cursor:pointer;text-align:left;transition:background .15s;}
+.nav-item:hover{background:rgba(255,255,255,.08);}
+.nav-item.active{background:rgba(255,255,255,.14);box-shadow:inset 3px 0 0 #38BDF8;color:#fff;font-weight:700;}
+.nav-ic{width:22px;text-align:center;font-size:16px;flex-shrink:0;}
+.nav-badge{background:#F59E0B;color:#1a0000;border-radius:20px;padding:0 7px;font-size:11px;font-weight:800;}
+.side-logout{margin:6px 12px 14px;width:auto;color:#FECACA;border-top:1px solid rgba(255,255,255,.08);}
+.side-logout:hover{background:rgba(220,38,38,.22);}
+.app-main{margin-left:248px;min-height:100vh;}
+.topbar{position:sticky;top:0;z-index:300;display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 24px;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid #E2E8F0;}
+.topbar-title{flex:1;min-width:0;font-size:17px;font-weight:700;color:#172554;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.topbar-user{text-align:right;flex-shrink:0;line-height:1.3;}
+.topbar-menu{width:38px;height:38px;border-radius:12px;border:none;background:#F1F5F9;color:#172554;font-size:18px;cursor:pointer;align-items:center;justify-content:center;flex-shrink:0;}
+.side-backdrop{display:none;}
+@media(max-width:860px){
+  .sidebar{transform:translateX(-100%);}
+  .sidebar.open{transform:none;}
+  .side-backdrop{display:block;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:350;animation:fadeUp .15s ease-out;}
+  .app-main{margin-left:0;}
+  .topbar{padding:8px 14px;}
+  .topbar-title{font-size:16px;}
+  .tb-clock{display:none;}
+}
 @media print{
   .np{display:none!important;}
+  .app-main{margin-left:0!important;}
   body{background:white;}
   .card{box-shadow:none!important;border:1px solid #ddd!important;}
 }
@@ -454,20 +489,20 @@ function MiniCal({year,month,onPrev,onNext,renderCell}){
 function PageHeader({icon,title,subtitle,right}){
   return(
     <div style={{
-      background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",
-      borderRadius:18,padding:"24px 28px",marginBottom:24,
+      background:"var(--grad)",
+      borderRadius:20,padding:"16px 22px",marginBottom:20,
       color:"#fff",position:"relative",overflow:"hidden",
-      boxShadow:"0 8px 32px rgba(30,58,138,.28)"
+      boxShadow:"0 10px 30px -12px rgba(15,26,61,.45)"
     }}>
       <div style={{position:"absolute",top:-50,right:-50,width:180,height:180,borderRadius:"50%",background:"rgba(255,255,255,.06)",pointerEvents:"none"}}/>
       <div style={{position:"absolute",bottom:-70,left:-30,width:220,height:220,borderRadius:"50%",background:"rgba(255,255,255,.04)",pointerEvents:"none"}}/>
       <div style={{position:"absolute",top:"50%",right:80,transform:"translateY(-50%)",width:60,height:60,borderRadius:"50%",background:"rgba(255,255,255,.04)",pointerEvents:"none"}}/>
       <div style={{display:"flex",alignItems:"center",gap:16,position:"relative",flexWrap:"wrap"}}>
-        <div style={{width:52,height:52,borderRadius:14,background:"rgba(255,255,255,.18)",border:"2px solid rgba(255,255,255,.30)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,flexShrink:0,boxShadow:"0 4px 12px rgba(0,0,0,.15)"}}>
+        <div style={{width:44,height:44,borderRadius:14,background:"rgba(255,255,255,.18)",border:"1.5px solid rgba(255,255,255,.30)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:21,flexShrink:0}}>
           {icon}
         </div>
         <div style={{flex:1,minWidth:0}}>
-          <div style={{fontWeight:800,fontSize:20,lineHeight:1.2,textShadow:"0 1px 4px rgba(0,0,0,.15)"}}>{title}</div>
+          <div style={{fontWeight:800,fontSize:18.5,lineHeight:1.25,textShadow:"0 1px 4px rgba(0,0,0,.15)"}}>{title}</div>
           {subtitle&&<div style={{fontSize:13,opacity:.82,marginTop:4,display:"flex",alignItems:"center",gap:6}}>{subtitle}</div>}
         </div>
         {right&&<div style={{flexShrink:0}}>{right}</div>}
@@ -2968,6 +3003,9 @@ export default function App() {
   });
   const [page,         setPage        ] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const nowHM = () => new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})+" น.";
+  const [clock, setClock] = useState(nowHM);
+  useEffect(()=>{ const t=setInterval(()=>setClock(nowHM()),30000); return ()=>clearInterval(t); },[]);
   const [settings,     setSettings    ] = useState(DEF_SETTINGS);
   const [termSel,      setTermSel     ] = useState(null);
   const [structure,    setStructure   ] = useState(DEF_STRUCTURE);
@@ -3051,6 +3089,7 @@ export default function App() {
   },[currentUser,bookings]);
 
   const navItems=getNav();
+  const curNav=navItems.find(n=>n[0]===page);
   const termId = termSel ?? defaultTermId(terms);
   const activeTerm = terms.find(t=>t.id===termId)||null;
   const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
@@ -3077,60 +3116,48 @@ export default function App() {
   return(
     <div style={{minHeight:"100vh",fontFamily:"var(--font-th)"}}>
       <style>{CSS}</style>
+      {currentUser&&mobileMenuOpen&&<div className="side-backdrop np" onClick={()=>setMobileMenuOpen(false)}/>}
       {currentUser&&(
-        <header className="np" style={{background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",color:"#fff",padding:"0 16px",position:"sticky",top:0,zIndex:300,boxShadow:"0 4px 20px rgba(30,58,138,.35)",overflow:"hidden"}}>
-          <div style={{position:"absolute",top:"-30px",right:"-20px",width:120,height:120,borderRadius:"50%",background:"rgba(255,255,255,.05)",pointerEvents:"none"}}/>
-          <div style={{position:"absolute",bottom:"-40px",left:"40%",width:100,height:100,borderRadius:"50%",background:"rgba(255,255,255,.04)",pointerEvents:"none"}}/>
-          <div style={{maxWidth:1100,margin:"0 auto",display:"flex",alignItems:"center",gap:10,height:58,position:"relative"}}>
-            <div style={{width:38,height:38,borderRadius:10,background:"rgba(255,255,255,.16)",border:"1.5px solid rgba(255,255,255,.28)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>
-              {settings.logo?<img src={settings.logo} style={{width:32,height:32,borderRadius:8,objectFit:"cover"}} onError={e=>{e.target.style.display="none";}}/>:"🏫"}
+        <aside className={`sidebar np${mobileMenuOpen?" open":""}`} aria-label="เมนูหลัก">
+          <div className="side-brand">
+            <div className="side-logo">
+              {settings.logo?<img src={settings.logo} alt="" onError={e=>{e.target.style.display="none";}}/>:"🏫"}
             </div>
-            <div style={{minWidth:0,marginRight:6,flex:1}}>
-              <div style={{fontWeight:800,fontSize:13.5,lineHeight:1.2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{settings.schoolName}</div>
-              <div style={{fontSize:11,opacity:.8,display:"flex",alignItems:"center",gap:5,marginTop:1,overflow:"hidden"}}>
-                <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.displayName}</span>
-                <span style={{background:"rgba(255,255,255,.18)",padding:"1px 8px",borderRadius:20,fontSize:10,border:"1px solid rgba(255,255,255,.22)",flexShrink:0}}>{getRoleLabel(currentUser)}</span>
-              </div>
+            <div style={{minWidth:0,lineHeight:1.3}}>
+              <div style={{fontWeight:700,fontSize:14}}>ระบบนิเทศการสอน</div>
+              <div className="side-line2" title={settings.schoolName}>{settings.schoolName}</div>
             </div>
-            <nav className="nav-desktop" style={{gap:2,flexWrap:"wrap"}}>
-              {navItems.map(([id,icon,lb])=>{
-                const active=page===id;
-                return <button key={id} onClick={()=>setPage(id)}
-                  style={{padding:"6px 11px",borderRadius:8,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:13,fontWeight:active?700:500,background:active?"rgba(255,255,255,.22)":"transparent",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:active?"#fff":"rgba(255,255,255,.80)",display:"inline-flex",alignItems:"center",gap:4,transition:"all .18s",boxShadow:active?"0 2px 8px rgba(0,0,0,.15)":"none"}}>
-                  <span>{icon}</span><span>{lb}</span>
-                  {id==="evaluate"&&pendingCount>0&&<span style={{background:"#F59E0B",color:"#1a0000",borderRadius:20,padding:"0 5px",fontSize:10,fontWeight:800,marginLeft:2}}>{pendingCount}</span>}
-                </button>;
-              })}
-            </nav>
-            <button onClick={handleLogout} className="nav-desktop"
-              style={{padding:"7px 14px",borderRadius:8,cursor:"pointer",background:"rgba(255,255,255,.1)",border:"1.5px solid rgba(255,255,255,.3)",color:"#fff",fontFamily:"var(--font-th)",fontSize:13,flexShrink:0,transition:"background .18s",fontWeight:600}}
-              onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.22)"}
-              onMouseLeave={e=>e.currentTarget.style.background="rgba(255,255,255,.1)"}
-            >ออก</button>
-            <button onClick={()=>setMobileMenuOpen(o=>!o)} className="nav-toggle" aria-label="เมนู"
-              style={{alignItems:"center",justifyContent:"center",width:38,height:38,borderRadius:10,cursor:"pointer",background:mobileMenuOpen?"rgba(255,255,255,.22)":"rgba(255,255,255,.1)",border:"1.5px solid rgba(255,255,255,.3)",color:"#fff",fontSize:17,flexShrink:0}}>
-              {mobileMenuOpen?"✕":"☰"}
-            </button>
           </div>
-          {mobileMenuOpen&&(
-            <nav className="nav-mobile" style={{flexDirection:"column",gap:4,maxWidth:1100,margin:"0 auto",padding:"4px 0 16px",position:"relative",animation:"slideDown .18s ease-out"}}>
-              {navItems.map(([id,icon,lb])=>{
-                const active=page===id;
-                return <button key={id} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}
-                  style={{padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:14,fontWeight:active?700:500,background:active?"rgba(255,255,255,.2)":"rgba(255,255,255,.06)",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
-                  <span style={{fontSize:16}}>{icon}</span><span style={{flex:1}}>{lb}</span>
-                  {id==="evaluate"&&pendingCount>0&&<span style={{background:"#F59E0B",color:"#1a0000",borderRadius:20,padding:"1px 8px",fontSize:11,fontWeight:800}}>{pendingCount}</span>}
-                </button>;
-              })}
-              <button onClick={handleLogout}
-                style={{marginTop:6,padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:14,fontWeight:600,background:"rgba(220,38,38,.18)",border:"1.5px solid rgba(220,38,38,.35)",color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
-                <span style={{fontSize:16}}>🚪</span><span>ออกจากระบบ</span>
+          <div className="side-user">
+            <div className="side-avatar">{currentUser.displayName?.slice(0,1)||"?"}</div>
+            <div style={{minWidth:0,lineHeight:1.3}}>
+              <div style={{fontWeight:700,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.displayName}</div>
+              <div style={{fontSize:11,color:"#BAE6FD"}}>{getRoleLabel(currentUser)}</div>
+            </div>
+          </div>
+          <nav className="side-nav">
+            {navItems.map(([id,icon,lb])=>(
+              <button key={id} className={`nav-item${page===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+                <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
+                {id==="evaluate"&&pendingCount>0&&<span className="nav-badge">{pendingCount}</span>}
               </button>
-            </nav>
-          )}
+            ))}
+          </nav>
+          <button className="nav-item side-logout" onClick={handleLogout}><span className="nav-ic">🚪</span><span>ออกจากระบบ</span></button>
+        </aside>
+      )}
+      <div className={currentUser?"app-main":""}>
+      {currentUser&&(
+        <header className="topbar np">
+          <button className="nav-toggle topbar-menu" onClick={()=>setMobileMenuOpen(true)} aria-label="เปิดเมนู">☰</button>
+          <h2 className="topbar-title">{curNav?`${curNav[1]} ${curNav[2]}`:""}</h2>
+          <div className="topbar-user">
+            <div style={{fontWeight:700,fontSize:13.5,color:"#172554"}}>{currentUser.displayName}</div>
+            <div className="tb-clock" style={{fontSize:11.5,color:"#64748B"}}>🕘 {fmtDate(today())} · {clock}</div>
+          </div>
         </header>
       )}
-      <main style={{maxWidth:1100,margin:"0 auto",padding:currentUser?"24px 14px 60px":"0"}}>
+      <main style={{maxWidth:1180,margin:"0 auto",padding:currentUser?"20px 18px 60px":"0"}}>
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
@@ -3143,6 +3170,7 @@ export default function App() {
           {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
+      </div>
     </div>
   );
 }
