@@ -1503,7 +1503,96 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   );
 }
 
-function SummaryPage({currentUser,bookings,structure,users,settings,term,termPicker}){
+// ─── ผู้ดูแลระบบ: เปลี่ยนกรรมการของรายการจอง ───
+function CommitteeEditModal({booking,users,bookings,onClose,onSave}){
+  const [adminId,setAdminId]=useState(booking.adminId||"");
+  const [t1Id,setT1Id]=useState(booking.teacher1Id||"");
+  const [t2Id,setT2Id]=useState(booking.teacher2Id||"");
+  const [saving,setSaving]=useState(false);
+  const [err,setErr]=useState("");
+  const admins=users.filter(u=>hasRole(u,"admin")&&u.approved);
+  const teachers=users.filter(u=>hasRole(u,"teacher")&&u.approved&&u.id!==booking.teacherId);
+  const busy=id=>!!id&&userBusy(id,booking.date,booking.time,bookings,booking.id);
+  const slots=[
+    {key:"admin",label:"① ผู้บริหาร",val:adminId,set:setAdminId,list:admins,old:booking.adminId},
+    {key:"t1",label:"② ครูกรรมการ (ในกลุ่มสาระ)",val:t1Id,set:setT1Id,list:teachers,old:booking.teacher1Id},
+    {key:"t2",label:"③ ครูกรรมการ (ต่างกลุ่มสาระ)",val:t2Id,set:setT2Id,list:teachers,old:booking.teacher2Id},
+  ];
+  const changedSubmitted=slots.filter(x=>x.old&&x.old!==x.val&&booking.evals?.[x.old]?.submitted)
+    .map(x=>users.find(u=>u.id===x.old)?.displayName||booking.evals?.[x.old]?.evaluatorName||x.old);
+  const changed=slots.some(x=>(x.old||"")!==x.val);
+
+  const save=async()=>{
+    if(!adminId||!t1Id||!t2Id){setErr("กรุณาเลือกกรรมการให้ครบ 3 ท่าน");return;}
+    if(new Set([adminId,t1Id,t2Id]).size<3){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
+    const b=slots.find(x=>x.val!==x.old&&busy(x.val));
+    if(b){setErr(`${users.find(u=>u.id===b.val)?.displayName} มีภารกิจนิเทศในวัน-เวลาเดียวกันแล้ว`);return;}
+    if(changedSubmitted.length&&!window.confirm(`ผลการประเมินของ ${changedSubmitted.join(", ")} จะถูกลบ เพราะไม่ได้เป็นกรรมการแล้ว\nยืนยันการเปลี่ยนกรรมการ?`)) return;
+    setSaving(true);
+    try{
+      const name=id=>users.find(u=>u.id===id)?.displayName||"";
+      const keep=new Set([adminId,t1Id,t2Id]);
+      const evals=Object.fromEntries(Object.entries(booking.evals||{}).filter(([id])=>keep.has(id)));
+      await onSave({...booking,
+        adminId,adminName:name(adminId),
+        teacher1Id:t1Id,teacher1Name:name(t1Id),
+        teacher2Id:t2Id,teacher2Name:name(t2Id),
+        teacher2Drawn:t2Id===booking.teacher2Id?!!booking.teacher2Drawn:false,
+        evals,committeeEditedAt:new Date().toISOString()});
+      onClose();
+    }catch{ setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
+  };
+
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(30,58,138,.28)",backdropFilter:"blur(4px)",zIndex:500,display:"flex",alignItems:"center",justifyContent:"center",padding:16,animation:"fadeUp .2s ease-out"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"var(--W)",borderRadius:18,maxWidth:520,width:"100%",maxHeight:"88vh",overflow:"auto",boxShadow:"0 24px 64px rgba(30,58,138,.22)"}}>
+        <div style={{background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",color:"#fff",padding:"18px 22px",borderRadius:"18px 18px 0 0",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+          <div>
+            <div style={{fontWeight:700,fontSize:16}}>✏️ เปลี่ยนกรรมการ</div>
+            <div style={{fontSize:12,opacity:.85}}>{booking.teacherName} · {booking.subject} · {fmtDate(booking.date)} {booking.time}</div>
+          </div>
+          <button onClick={onClose} aria-label="ปิด" style={{background:"rgba(255,255,255,.15)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:18,cursor:"pointer",lineHeight:1,borderRadius:8,padding:"4px 11px"}}>✕</button>
+        </div>
+        <div style={{padding:20}}>
+          {slots.map(x=>{
+            const others=slots.filter(o=>o.key!==x.key).map(o=>o.val);
+            const submitted=x.old&&booking.evals?.[x.old]?.submitted;
+            return (
+              <div key={x.key} className="frow">
+                <label className="flbl">{x.label} {submitted&&x.val===x.old&&<span style={{color:"var(--G)"}}>· ประเมินแล้ว</span>}</label>
+                <select className="inp" value={x.val} onChange={e=>{x.set(e.target.value);setErr("");}}>
+                  <option value="">- เลือก -</option>
+                  {x.list.filter(u=>!others.includes(u.id)).map(u=>{
+                    const isBusy=u.id!==x.old&&busy(u.id);
+                    return <option key={u.id} value={u.id} disabled={isBusy}>
+                      {u.displayName}{u.subjectGroup?` (${u.subjectGroup})`:""}{isBusy?" — ติดนิเทศเวลานี้":""}
+                    </option>;
+                  })}
+                </select>
+              </div>
+            );
+          })}
+          {changedSubmitted.length>0&&<div style={{fontSize:12.5,color:"#92400E",background:"#FEF3C7",border:"1px solid #FDE68A",padding:"9px 12px",borderRadius:8,marginBottom:12}}>⚠️ ผลการประเมินของ {changedSubmitted.join(", ")} จะถูกลบเมื่อบันทึก</div>}
+          {err&&<div style={{color:"var(--R)",fontWeight:700,fontSize:13,marginBottom:12}}>{err}</div>}
+          <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
+            <button onClick={onClose} className="btn bx">ยกเลิก</button>
+            <button onClick={save} disabled={saving||!changed} className="btn bp">💾 {saving?"กำลังบันทึก...":"บันทึกการเปลี่ยนแปลง"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,term,termPicker,onUpdate,onDelete}){
+  const canManage = hasRole(currentUser,"sysadmin")&&!!onUpdate&&!!onDelete;
+  const [editing, setEditing] = useState(null);
+  const removeBooking = async b => {
+    const n=submittedCount(b);
+    const warn = n>0 ? `\n⚠️ รายการนี้มีผลการประเมินแล้ว ${n} ท่าน ผลการประเมินจะถูกลบไปด้วย` : "";
+    if(!window.confirm(`ลบรายการนิเทศของ ${b.teacherName}\n${b.subject} · ${fmtDate(b.date)} ${b.time}${warn}\n\nการลบไม่สามารถกู้คืนได้ ยืนยันหรือไม่?`)) return;
+    try{ await onDelete(b.id); }catch{ window.alert("ลบไม่สำเร็จ กรุณาลองใหม่"); }
+  };
   const visible = currentUser.role==="teacher"
     ? bookings.filter(b=>b.teacherId===currentUser.id)
     : bookings;
@@ -1759,9 +1848,11 @@ ${!isTeacher ? `
     <div style={{fontSize:11,color:"#B45309",marginTop:3}}>รอ: {pendingEvaluatorNames(b).join(", ")}</div>}
 </td>
                   {currentUser.role!=="teacher"&&<td style={{padding:"9px 10px"}}>{sc?<span style={{fontWeight:700,color:gradeOf(sc.avgPct).color}}>{sc.avgTotal}/{sc.maxTotal} ({sc.avgPct}%)</span>:<span style={{color:"#D1D5DB"}}>—</span>}</td>}
-                  <td style={{padding:"9px 10px",display:"flex",gap:6}}>
+                  <td style={{padding:"9px 10px",display:"flex",gap:6,flexWrap:"wrap"}}>
                     {isFullyEval(b)&&<button onClick={()=>printReport(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}}>🖨️ พิมพ์</button>}
                     {isFullyEval(b)&&<button onClick={()=>setDetail(b)} className="btn bx" style={{padding:"5px 10px",fontSize:11}}>ดู</button>}
+                    {canManage&&<button onClick={()=>setEditing(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}} title="เปลี่ยนกรรมการ">✏️ กรรมการ</button>}
+                    {canManage&&<button onClick={()=>removeBooking(b)} className="btn br" style={{padding:"5px 10px",fontSize:11}} title="ลบรายการ">🗑️ ลบ</button>}
                   </td>
                 </tr>
               );})}
@@ -1770,6 +1861,7 @@ ${!isTeacher ? `
         </div>
       </div>
 
+      {editing&&canManage&&<CommitteeEditModal key={editing.id} booking={bookings.find(x=>x.id===editing.id)||editing} users={users} bookings={allBookings||bookings} onClose={()=>setEditing(null)} onSave={onUpdate}/>}
       {/* Detail Modal — ครูเห็นแค่ข้อเสนอแนะ ไม่เห็นชื่อ/คะแนน */}
       {detail&&(()=>{const sc=calcAvgScore(detail,structure);return(
         <div onClick={()=>setDetail(null)} style={{position:"fixed",inset:0,background:"rgba(30,58,138,.28)",backdropFilter:"blur(4px)",zIndex:500,display:"flex",alignItems:"center",justifyContent:"center",padding:16,animation:"fadeUp .2s ease-out"}}>
@@ -2533,7 +2625,7 @@ export default function App() {
         {currentUser&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} onSave={addBooking} onDelete={deleteBooking}/>}
-          {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker}/>}
+          {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
           {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={bookings} structure={structure} onSaveBooking={updateBooking}/>}
           {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
