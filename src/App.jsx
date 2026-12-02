@@ -70,6 +70,9 @@ const SUBJECT_GROUPS = [
 // ── multi-role helpers ──
 const getRoles       = (u) => { if(!u) return []; if(Array.isArray(u.roles)&&u.roles.length) return u.roles; if(u.role) return [u.role]; return []; };
 const hasRole        = (u,r) => getRoles(u).includes(r);
+// นับว่าเป็นผู้บริหาร/ครู ถ้า role หลัก หรือ roles อย่างใดอย่างหนึ่งระบุไว้ (ข้อมูลเก่าอาจไม่ตรงกัน)
+const isAdminUser    = u => !!u && (u.role==="admin" || hasRole(u,"admin"));
+const isTeacherUser  = u => !!u && (u.role==="teacher" || hasRole(u,"teacher"));
 
 // ── ผู้บริหารประจำกลุ่มสาระ (กรรมการท่านที่ 1 ถูกล็อกตามกลุ่มสาระของครูผู้จอง) ──
 // ค่าเริ่มต้น: จับคู่จากชื่อ/นามสกุลผู้บริหาร — ปรับได้ใน ตั้งค่า > ผู้บริหารประจำกลุ่ม
@@ -1109,7 +1112,7 @@ function ScheduleSummary({bookings,users,term,termPicker}){
   const [viewDate,setViewDate]=useState(today());
   const [calY,setCalY]=useState(new Date().getFullYear());
   const [calM,setCalM]=useState(new Date().getMonth());
-  const admins=users.filter(u=>u.role==="admin"&&u.approved);
+  const admins=users.filter(u=>isAdminUser(u)&&u.approved);
   const dayBks=bookings.filter(b=>b.date===viewDate);
   const prevMon=()=>{if(calM===0){setCalY(y=>y-1);setCalM(11);}else setCalM(m=>m-1);};
   const nextMon=()=>{if(calM===11){setCalY(y=>y+1);setCalM(0);}else setCalM(m=>m+1);};
@@ -1340,7 +1343,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
   const [saving,setSaving]=useState(false);
 
   const todayStr=today();
-  const admins=users.filter(u=>u.role==="admin"&&u.approved);
+  const admins=users.filter(u=>isAdminUser(u)&&u.approved);
   const teachers=users.filter(u=>u.role==="teacher"&&u.id!==currentUser.id&&u.approved);
   const myGroup=currentUser.subjectGroup||"";
   // กรรมการท่านที่ 1: ผู้บริหารถูกล็อกตามกลุ่มสาระ (ถ้ายังไม่ได้กำหนด ให้เลือกเอง)
@@ -1562,8 +1565,8 @@ function CommitteeEditModal({booking,users,bookings,onClose,onSave}){
   const [t2Id,setT2Id]=useState(booking.teacher2Id||"");
   const [saving,setSaving]=useState(false);
   const [err,setErr]=useState("");
-  const admins=users.filter(u=>hasRole(u,"admin")&&u.approved);
-  const teachers=users.filter(u=>hasRole(u,"teacher")&&u.approved&&u.id!==booking.teacherId);
+  const admins=users.filter(u=>isAdminUser(u)&&u.approved);
+  const teachers=users.filter(u=>isTeacherUser(u)&&u.approved&&u.id!==booking.teacherId);
   const busy=id=>!!id&&userBusy(id,booking.date,booking.time,bookings,booking.id);
   const slots=[
     {key:"admin",label:"① ผู้บริหาร",val:adminId,set:setAdminId,list:admins,old:booking.adminId},
@@ -1994,8 +1997,8 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const [blocked, setBlocked] = useState([...blockedDates]);
   const [bdSaving, setBdSaving] = useState(false);
 
-  const supAdmins = users.filter(u=>hasRole(u,"admin")&&u.approved);
-  const supTeachers = users.filter(u=>hasRole(u,"teacher")&&u.approved).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
+  const supAdmins = users.filter(u=>isAdminUser(u)&&u.approved);
+  const supTeachers = users.filter(u=>isTeacherUser(u)&&u.approved).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
   const [groupSup, setGroupSup] = useState(()=>Object.fromEntries(SUPERVISOR_ROWS.map(({key})=>[key,settings.groupSupervisors?.[key]||""])));
   const [teacherSup, setTeacherSup] = useState(()=>({...(settings.teacherSupervisors||{})}));
   const [supPickTeacher, setSupPickTeacher] = useState("");
@@ -2427,7 +2430,7 @@ function USection({ title, icon, color, count, children, emptyText }) {
 function UsersTab({ users }) {
   const [modal, setModal] = useState(null);
   const updateStatus = id => updateDoc(userRef(id),{approved:true});
-  const updateRole   = (id,role) => updateDoc(userRef(id),{role});
+  const updateRole   = (id,role) => updateDoc(userRef(id),{role,roles:[role]});
   const removeUser   = id => { if(confirm("ยืนยันการลบผู้ใช้งานรายนี้?")) deleteDoc(userRef(id)); };
   const handleSave = async ({ id, displayName, email, roles, password, subjectGroup, subjectTrack }) => {
     const ra = Array.isArray(roles) && roles.length ? roles : ["teacher"];
@@ -2441,8 +2444,8 @@ function UsersTab({ users }) {
     }
   };
   const pending  = users.filter(u=>!u.approved&&u.role!=="sysadmin");
-  const admins   = users.filter(u=>u.approved&&u.role==="admin");
-  const teachers = users.filter(u=>u.approved&&u.role==="teacher");
+  const admins   = users.filter(u=>u.approved&&isAdminUser(u)&&u.role!=="sysadmin");
+  const teachers = users.filter(u=>u.approved&&u.role==="teacher"&&!isAdminUser(u));
   const sysadms  = users.filter(u=>u.role==="sysadmin");
   const stats = [
     {label:"ผู้ใช้ทั้งหมด",value:users.length,color:"#6366f1"},
