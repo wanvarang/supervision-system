@@ -313,10 +313,12 @@ function TermPicker({terms,value,onChange}){
 //  CSS
 // ═══════════════════════════════════════════════
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700;800&family=Noto+Sans+Thai:wght@300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;500;600;700;800;900&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:var(--font-th);}
+button,input,select,textarea{font-family:inherit;}
 :root{
-  --font-th: 'Noto Sans Thai', 'Sarabun', sans-serif;
+  --font-th: 'Noto Serif Thai', serif;
   --P:#1E3A8A;--PD:#1E2F6B;--PL:#EEF2FF;
   --A:#F59E0B;--AD:#D97706;
   --G:#16A34A;--R:#DC2626;
@@ -817,9 +819,9 @@ function DashboardPage({bookings,users,structure,settings,term,termPicker}){
       {usedGroups.length>0&&(
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:16,flexWrap:"wrap"}}>
           <span style={{fontSize:13,fontWeight:700,color:"var(--TS)"}}>📚 กลุ่มสาระ:</span>
-          <button onClick={()=>setFilterGroup("")} style={{padding:"5px 14px",borderRadius:20,border:`1.5px solid ${!filterGroup?"var(--P)":"var(--BD)"}`,background:!filterGroup?"var(--P)":"var(--W)",color:!filterGroup?"#fff":"var(--T)",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>ทั้งหมด</button>
+          <button onClick={()=>setFilterGroup("")} style={{padding:"5px 14px",borderRadius:20,border:`1.5px solid ${!filterGroup?"var(--P)":"var(--BD)"}`,background:!filterGroup?"var(--P)":"var(--W)",color:!filterGroup?"#fff":"var(--T)",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)"}}>ทั้งหมด</button>
           {usedGroups.map(g=>(
-            <button key={g} onClick={()=>setFilterGroup(g===filterGroup?"":g)} style={{padding:"5px 14px",borderRadius:20,border:`1.5px solid ${filterGroup===g?"var(--P)":"var(--BD)"}`,background:filterGroup===g?"var(--P)":"var(--W)",color:filterGroup===g?"#fff":"var(--T)",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{g}</button>
+            <button key={g} onClick={()=>setFilterGroup(g===filterGroup?"":g)} style={{padding:"5px 14px",borderRadius:20,border:`1.5px solid ${filterGroup===g?"var(--P)":"var(--BD)"}`,background:filterGroup===g?"var(--P)":"var(--W)",color:filterGroup===g?"#fff":"var(--T)",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)"}}>{g}</button>
           ))}
         </div>
       )}
@@ -1216,7 +1218,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
                     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
                       {list.map(e=>(
                         <button key={e.id} disabled={!e.submitted} onClick={()=>openEval(b,e.id)}
-                          style={{fontSize:11.5,fontWeight:700,borderRadius:12,padding:"3px 10px",fontFamily:"Sarabun,sans-serif",border:"none",cursor:e.submitted?"pointer":"default",background:e.submitted?"#D1FAE5":"#F3F4F6",color:e.submitted?"#065F46":"#6B7280"}}>
+                          style={{fontSize:11.5,fontWeight:700,borderRadius:12,padding:"3px 10px",fontFamily:"var(--font-th)",border:"none",cursor:e.submitted?"pointer":"default",background:e.submitted?"#D1FAE5":"#F3F4F6",color:e.submitted?"#065F46":"#6B7280"}}>
                           {e.submitted?"✅":"⏳"} {e.name}
                         </button>
                       ))}
@@ -1265,7 +1267,7 @@ function ScheduleSummary({bookings,users,term,termPicker}){
               let bg="var(--W)",col="var(--T)",bc="var(--BD)";
               if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(hasBk){bg="#EEF2FF";bc="#C7D2FE";}
               return <button key={ds} onClick={()=>setViewDate(ds)}
-                style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"Sarabun,sans-serif",fontWeight:isSel?700:400,position:"relative",transition:"all .15s"}}>
+                style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isSel?700:400,position:"relative",transition:"all .15s"}}>
                 {day}{hasBk&&!isSel&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:4,height:4,borderRadius:"50%",background:"var(--P)"}}/>}
               </button>;
             }}/>
@@ -1364,9 +1366,9 @@ function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilte
         <div>
           {showGroupFilter&&groups.length>0&&(
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>
-              <button onClick={()=>setGroupFilter("")} style={{padding:"4px 10px",borderRadius:20,border:`1.5px solid ${!groupFilter?"var(--P)":"var(--BD)"}`,background:!groupFilter?"var(--P)":"#fff",color:!groupFilter?"#fff":"#374151",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>ทั้งหมด</button>
+              <button onClick={()=>setGroupFilter("")} style={{padding:"4px 10px",borderRadius:20,border:`1.5px solid ${!groupFilter?"var(--P)":"var(--BD)"}`,background:!groupFilter?"var(--P)":"#fff",color:!groupFilter?"#fff":"#374151",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)"}}>ทั้งหมด</button>
               {groups.map(g=>(
-                <button key={g} onClick={()=>setGroupFilter(g===groupFilter?"":g)} style={{padding:"4px 10px",borderRadius:20,border:`1.5px solid ${groupFilter===g?"var(--P)":"var(--BD)"}`,background:groupFilter===g?"var(--P)":"#fff",color:groupFilter===g?"#fff":"#374151",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{g}</button>
+                <button key={g} onClick={()=>setGroupFilter(g===groupFilter?"":g)} style={{padding:"4px 10px",borderRadius:20,border:`1.5px solid ${groupFilter===g?"var(--P)":"var(--BD)"}`,background:groupFilter===g?"var(--P)":"#fff",color:groupFilter===g?"#fff":"#374151",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)"}}>{g}</button>
               ))}
             </div>
           )}
@@ -1578,7 +1580,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
           const active=step===n, done=step>n, reachable=n<=maxReachableStep;
           return (
             <button key={n} onClick={()=>{if(reachable)setStep(n);}} disabled={!reachable}
-              style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"9px 6px",borderRadius:99,border:"none",cursor:reachable?"pointer":"not-allowed",fontFamily:"Sarabun,sans-serif",fontSize:12.5,fontWeight:700,background:active?"var(--PL)":"transparent",color:active?"var(--P)":done?"#16A34A":"var(--TS)",opacity:reachable?1:.5}}>
+              style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"9px 6px",borderRadius:99,border:"none",cursor:reachable?"pointer":"not-allowed",fontFamily:"var(--font-th)",fontSize:12.5,fontWeight:700,background:active?"var(--PL)":"transparent",color:active?"var(--P)":done?"#16A34A":"var(--TS)",opacity:reachable?1:.5}}>
               <span style={{width:20,height:20,borderRadius:"50%",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,background:done?"#16A34A":active?"var(--P)":"#F3F4F6",color:done||active?"#fff":"var(--TS)"}}>{done?"✓":n}</span>
               <span className="step-lbl">{label}</span>
             </button>
@@ -1592,7 +1594,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
           <span style={chip}>🏫 {grade}/{roomNum} · ห้อง {physRoom}</span>
           {step>=3&&selDate&&<span style={chip}>📅 {fmtDate(selDate)}</span>}
           {step>=4&&selTime&&<span style={chip}>⏰ {timeText(selTime)}</span>}
-          <button onClick={()=>setStep(1)} style={{marginLeft:"auto",background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:12,fontWeight:700,padding:"6px 13px",borderRadius:20,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>✏️ แก้ไข</button>
+          <button onClick={()=>setStep(1)} style={{marginLeft:"auto",background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:12,fontWeight:700,padding:"6px 13px",borderRadius:20,cursor:"pointer",fontFamily:"var(--font-th)"}}>✏️ แก้ไข</button>
         </div>
       )}
 
@@ -1634,7 +1636,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
             let bg="var(--W)",col="var(--T)",bc="var(--BD)";
             if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(isBlk){bg="#FEE2E2";col="#EF4444";bc="#FECACA";} else if(off){bg="#F9FAFB";col="#D1D5DB";bc="#F3F4F6";}
             return <button key={ds} onClick={()=>{if(!off)pickDate(ds);}} disabled={off}
-              style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:off?"not-allowed":"pointer",fontSize:12,fontFamily:"Sarabun,sans-serif",fontWeight:isSel?700:400}}>{day}</button>;
+              style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:off?"not-allowed":"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isSel?700:400}}>{day}</button>;
           }}/>
         <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:16}}>
           <button onClick={()=>setStep(1)} className="btn bx">← ย้อนกลับ</button>
@@ -1652,7 +1654,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
             const nFree=blocked?0:freeOtherAt(selDate,t).length;
             const [range,label]=t.split("\n");
             return <button key={t} disabled={blocked} onClick={()=>pickTime(t)}
-              style={{padding:"10px 6px",borderRadius:10,border:"1.5px solid",fontFamily:"Sarabun,sans-serif",cursor:blocked?"not-allowed":"pointer",
+              style={{padding:"10px 6px",borderRadius:10,border:"1.5px solid",fontFamily:"var(--font-th)",cursor:blocked?"not-allowed":"pointer",
                 borderColor:isSel?"var(--P)":blocked?"#FECACA":mine?"#93C5FD":"var(--BD)",background:isSel?"var(--P)":blocked?"#FEF2F2":mine?"#EFF6FF":"var(--W)",color:isSel?"#fff":blocked?"#F87171":"var(--T)",
                 display:"flex",flexDirection:"column",alignItems:"center",gap:3,lineHeight:1.25}}>
               <span style={{fontSize:13.5,fontWeight:700}}>{label.replace(/[()]/g,"")}</span>
@@ -1962,10 +1964,10 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
     win.document.write(`<!DOCTYPE html><html><head>
     <meta charset="utf-8"><title>รายงานนิเทศ — ${b.teacherName}</title>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;500;600;700;800;900&display=swap');
       @page{ size:A4 portrait; margin:12mm 14mm; }
       *{ box-sizing:border-box; margin:0; padding:0; }
-      body{ font-family:'Sarabun',sans-serif; color:#1F2937; font-size:10pt; line-height:1.45; }
+      body{ font-family:'Noto Serif Thai', serif; color:#1F2937; font-size:10pt; line-height:1.45; }
       .hdr{ display:flex; align-items:center; gap:12px; padding-bottom:8px; border-bottom:2.5px solid #1E3A8A; margin-bottom:10px; }
       .hdr-text h1{ font-size:14pt; font-weight:800; color:#1E3A8A; }
       .hdr-text p{ font-size:9pt; color:#6B7280; margin-top:1px; }
@@ -2414,7 +2416,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
               <span style={{fontSize:13,fontWeight:700,color:ttUnmatched?"#B45309":"var(--G)"}}>{ttUnmatched?`⚠️ ยังจับคู่ไม่ได้ ${ttUnmatched} คน`:"✅ จับคู่ครบทุกคน"} จากครู {ttRows.length} คน</span>
               <div style={{marginLeft:"auto",display:"flex",gap:6}}>
                 {[["unmatched","ยังไม่จับคู่"],["all","ทั้งหมด"]].map(([k,lb])=>(
-                  <button key={k} onClick={()=>setTtFilter(k)} style={{padding:"4px 12px",borderRadius:20,border:`1.5px solid ${ttFilter===k?"var(--P)":"var(--BD)"}`,background:ttFilter===k?"var(--P)":"#fff",color:ttFilter===k?"#fff":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{lb}</button>
+                  <button key={k} onClick={()=>setTtFilter(k)} style={{padding:"4px 12px",borderRadius:20,border:`1.5px solid ${ttFilter===k?"var(--P)":"var(--BD)"}`,background:ttFilter===k?"var(--P)":"#fff",color:ttFilter===k?"#fff":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)"}}>{lb}</button>
                 ))}
               </div>
             </div>
@@ -2463,7 +2465,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
                   {TIME_SLOTS.map((t,i)=>{
                     const p=i+1, ex=exceptionAt(exTeacher,exDate,p,tt), busy=teachingAt(exTeacher,exDate,t,tt)!==false;
                     return <button key={t} disabled={exBusy} onClick={()=>toggleException(p)}
-                      style={{padding:"9px 4px",borderRadius:9,border:`1.5px ${ex?"dashed":"solid"} ${ex?"#7C3AED":busy?"#FECACA":"#A7F3D0"}`,background:busy?"#FEF2F2":"#F0FDF4",cursor:exBusy?"wait":"pointer",fontFamily:"Sarabun,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
+                      style={{padding:"9px 4px",borderRadius:9,border:`1.5px ${ex?"dashed":"solid"} ${ex?"#7C3AED":busy?"#FECACA":"#A7F3D0"}`,background:busy?"#FEF2F2":"#F0FDF4",cursor:exBusy?"wait":"pointer",fontFamily:"var(--font-th)",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
                       <span style={{fontSize:13,fontWeight:700,color:"var(--T)"}}>คาบ {p}</span>
                       <span style={{fontSize:11,fontWeight:700,color:busy?"#B91C1C":"#065F46"}}>{busy?"ไม่ว่าง":"ว่าง"}</span>
                       {ex&&<span style={{fontSize:10,fontWeight:700,color:"#7C3AED"}}>🔁 โยก</span>}
@@ -2567,7 +2569,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
               renderCell={(day,ds)=>{
                 const isBlk=blocked.includes(ds);
                 return <button key={ds} onClick={()=>toggleBlocked(ds)}
-                  style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${isBlk?"#EF4444":"var(--BD)"}`,background:isBlk?"#FEE2E2":"var(--W)",color:isBlk?"#991B1B":"var(--T)",borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"Sarabun,sans-serif",fontWeight:isBlk?700:400}}>{day}</button>;
+                  style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${isBlk?"#EF4444":"var(--BD)"}`,background:isBlk?"#FEE2E2":"var(--W)",color:isBlk?"#991B1B":"var(--T)",borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isBlk?700:400}}>{day}</button>;
               }}/>
           </div>
           <div className="card">
@@ -2670,7 +2672,7 @@ function ProfileTab({ currentUser }) {
         {newPw.length>0&&<div style={{fontSize:12,marginBottom:12,color:newPw.length<4?"#ef4444":newPw.length<8?"#f59e0b":"#10b981"}}>{newPw.length<4?"⚠️ สั้นเกินไป":newPw.length<8?"🟡 ปานกลาง":"🟢 แข็งแกร่ง"}</div>}
         {pwErr&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:8,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>⚠️ {pwErr}</div>}
         {pwMsg&&<div style={{background:"#D1FAE5",color:"#065F46",borderRadius:8,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>{pwMsg}</div>}
-        <button onClick={changePassword} disabled={savingPw} style={{width:"100%",padding:"11px",borderRadius:9,border:"none",background:savingPw?"#94a3b8":"#6366f1",color:"#fff",fontWeight:700,fontSize:14,cursor:savingPw?"wait":"pointer",fontFamily:"Sarabun,sans-serif"}}>
+        <button onClick={changePassword} disabled={savingPw} style={{width:"100%",padding:"11px",borderRadius:9,border:"none",background:savingPw?"#94a3b8":"#6366f1",color:"#fff",fontWeight:700,fontSize:14,cursor:savingPw?"wait":"pointer",fontFamily:"var(--font-th)"}}>
           🔐 {savingPw?"กำลังบันทึก...":"เปลี่ยนรหัสผ่าน"}
         </button>
       </div>
@@ -2714,7 +2716,7 @@ function UserModal({ user, onClose, onSave }) {
     catch(e) { alert("เกิดข้อผิดพลาด: " + e.message); }
     finally { setLoading(false); }
   };
-  const inp = { width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--BD)", fontSize:14, background:"var(--W)", color:"inherit", outline:"none", boxSizing:"border-box", fontFamily:"Sarabun,sans-serif" };
+  const inp = { width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--BD)", fontSize:14, background:"var(--W)", color:"inherit", outline:"none", boxSizing:"border-box", fontFamily:"var(--font-th)" };
   const lbl = { fontSize:12, fontWeight:700, color:"var(--TS)", marginBottom:4, display:"block" };
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(30,58,138,.3)",backdropFilter:"blur(4px)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16,animation:"fadeUp .2s ease-out"}} onClick={e=>e.target===e.currentTarget&&onClose()}>
@@ -2737,7 +2739,7 @@ function UserModal({ user, onClose, onSave }) {
                   <label key={v} style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer",padding:"7px 10px",borderRadius:7,background:on?bg:"transparent",border:`1.5px solid ${on?color:"var(--BD)"}`}}>
                     <input type="checkbox" checked={on} onChange={()=>toggleRole(v)} style={{width:15,height:15,accentColor:color,cursor:"pointer"}}/>
                     <span style={{fontSize:16}}>{icon}</span>
-                    <span style={{fontSize:14,fontWeight:on?700:400,color:on?color:"inherit",fontFamily:"Sarabun,sans-serif"}}>{rl}</span>
+                    <span style={{fontSize:14,fontWeight:on?700:400,color:on?color:"inherit",fontFamily:"var(--font-th)"}}>{rl}</span>
                   </label>
                 );
               })}
@@ -2758,7 +2760,7 @@ function UserModal({ user, onClose, onSave }) {
               <div style={{display:"flex",gap:8}}>
                 {SCI_TRACKS.map(tr=>{const on=form.subjectTrack===tr;return(
                   <button key={tr} type="button" onClick={()=>setForm(f=>({...f,subjectTrack:tr}))}
-                    style={{flex:1,padding:"10px",borderRadius:9,border:`2px solid ${on?"#0369a1":"var(--BD)"}`,background:on?"#e0f2fe":"transparent",color:on?"#0369a1":"var(--T)",cursor:"pointer",fontSize:14,fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>
+                    style={{flex:1,padding:"10px",borderRadius:9,border:`2px solid ${on?"#0369a1":"var(--BD)"}`,background:on?"#e0f2fe":"transparent",color:on?"#0369a1":"var(--T)",cursor:"pointer",fontSize:14,fontWeight:700,fontFamily:"var(--font-th)"}}>
                     {tr==="วิทยาศาสตร์"?"🔬 ครูวิทยาศาสตร์":"💻 ครูเทคโนโลยี"}
                   </button>);})}
               </div>
@@ -2766,8 +2768,8 @@ function UserModal({ user, onClose, onSave }) {
             </div>
           )}
           <div style={{display:"flex",gap:10,marginTop:4}}>
-            <button onClick={onClose} style={{flex:1,padding:"10px",borderRadius:9,border:"1.5px solid var(--BD)",background:"transparent",cursor:"pointer",fontSize:14,fontWeight:600,fontFamily:"Sarabun,sans-serif"}}>ยกเลิก</button>
-            <button onClick={handleSave} disabled={loading} style={{flex:2,padding:"10px",borderRadius:9,border:"none",background:isEdit?"#6366f1":"#10b981",color:"#fff",cursor:loading?"wait":"pointer",fontSize:14,fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>
+            <button onClick={onClose} style={{flex:1,padding:"10px",borderRadius:9,border:"1.5px solid var(--BD)",background:"transparent",cursor:"pointer",fontSize:14,fontWeight:600,fontFamily:"var(--font-th)"}}>ยกเลิก</button>
+            <button onClick={handleSave} disabled={loading} style={{flex:2,padding:"10px",borderRadius:9,border:"none",background:isEdit?"#6366f1":"#10b981",color:"#fff",cursor:loading?"wait":"pointer",fontSize:14,fontWeight:700,fontFamily:"var(--font-th)"}}>
               {loading?"กำลังบันทึก…":isEdit?"💾 บันทึก":"✅ เพิ่มผู้ใช้งาน"}
             </button>
           </div>
@@ -2821,7 +2823,7 @@ function UsersTab({ users }) {
   return (
     <div style={{maxWidth:860,padding:"0 0 32px"}}>
       <PageHeader icon="👥" title="จัดการผู้ใช้งาน" subtitle="เพิ่ม แก้ไข หรือลบบัญชีผู้ใช้ในระบบ" right={
-  <button onClick={()=>setModal({user:{}})} style={{display:"flex",alignItems:"center",gap:8,padding:"10px 18px",borderRadius:10,border:"1.5px solid rgba(255,255,255,.4)",background:"rgba(255,255,255,.15)",color:"#fff",fontWeight:700,fontSize:14,cursor:"pointer",fontFamily:"Sarabun,sans-serif",whiteSpace:"nowrap"}}>
+  <button onClick={()=>setModal({user:{}})} style={{display:"flex",alignItems:"center",gap:8,padding:"10px 18px",borderRadius:10,border:"1.5px solid rgba(255,255,255,.4)",background:"rgba(255,255,255,.15)",color:"#fff",fontWeight:700,fontSize:14,cursor:"pointer",fontFamily:"var(--font-th)",whiteSpace:"nowrap"}}>
     ➕ เพิ่มผู้ใช้งาน
   </button>
 }/>
@@ -2848,8 +2850,8 @@ function UsersTab({ users }) {
                   <div style={{fontSize:12,color:"var(--TS)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
                 </div>
                 <div style={{display:"flex",gap:7,flexShrink:0}}>
-                  <button onClick={()=>updateStatus(u.id)} style={{padding:"6px 14px",borderRadius:8,border:"none",background:"#10b981",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>อนุมัติ</button>
-                  <button onClick={()=>removeUser(u.id)} style={{padding:"6px 12px",borderRadius:8,border:"1.5px solid #f87171",background:"transparent",color:"#ef4444",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>ลบ</button>
+                  <button onClick={()=>updateStatus(u.id)} style={{padding:"6px 14px",borderRadius:8,border:"none",background:"#10b981",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"var(--font-th)"}}>อนุมัติ</button>
+                  <button onClick={()=>removeUser(u.id)} style={{padding:"6px 12px",borderRadius:8,border:"1.5px solid #f87171",background:"transparent",color:"#ef4444",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"var(--font-th)"}}>ลบ</button>
                 </div>
               </div>
             ))}
@@ -2874,7 +2876,7 @@ function UsersTab({ users }) {
                   </div>
                   {!isSA&&(
                     <select value={u.role} onChange={e=>updateRole(u.id,e.target.value)}
-                      style={{padding:"6px 8px",borderRadius:8,border:"1.5px solid var(--BD)",fontSize:12,background:m.bg,color:m.color,fontWeight:700,cursor:"pointer",outline:"none",flexShrink:0,fontFamily:"Sarabun,sans-serif"}}>
+                      style={{padding:"6px 8px",borderRadius:8,border:"1.5px solid var(--BD)",fontSize:12,background:m.bg,color:m.color,fontWeight:700,cursor:"pointer",outline:"none",flexShrink:0,fontFamily:"var(--font-th)"}}>
                       <option value="teacher">👩‍🏫 ครูผู้สอน</option>
                       <option value="admin">👔 ผู้บริหาร</option>
                       <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
@@ -2882,8 +2884,8 @@ function UsersTab({ users }) {
                   )}
                   {!isSA&&(
                     <div style={{display:"flex",gap:6,flexShrink:0}}>
-                      <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>✏️</button>
-                      <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>🗑️</button>
+                      <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
+                      <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
                     </div>
                   )}
                 </div>
@@ -2931,14 +2933,14 @@ function UsersTab({ users }) {
                             <div style={{fontSize:12,color:"var(--TS)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
                           </div>
                           <select value={u.role} onChange={e=>updateRole(u.id,e.target.value)}
-                            style={{padding:"6px 8px",borderRadius:8,border:"1.5px solid var(--BD)",fontSize:12,background:m.bg,color:m.color,fontWeight:700,cursor:"pointer",outline:"none",flexShrink:0,fontFamily:"Sarabun,sans-serif"}}>
+                            style={{padding:"6px 8px",borderRadius:8,border:"1.5px solid var(--BD)",fontSize:12,background:m.bg,color:m.color,fontWeight:700,cursor:"pointer",outline:"none",flexShrink:0,fontFamily:"var(--font-th)"}}>
                             <option value="teacher">👩‍🏫 ครูผู้สอน</option>
                             <option value="admin">👔 ผู้บริหาร</option>
                             <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
                           </select>
                           <div style={{display:"flex",gap:6,flexShrink:0}}>
-                            <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>✏️</button>
-                            <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>🗑️</button>
+                            <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
+                            <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
                           </div>
                         </div>
                       );
@@ -3059,7 +3061,7 @@ export default function App() {
   ).length:0;
 
   if(!loaded) return(
-    <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F5F7FE",fontFamily:"'Noto Sans Thai','Sarabun',sans-serif"}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F5F7FE",fontFamily:"var(--font-th)"}}>
       <div style={{background:"#fff",borderRadius:20,padding:"40px 56px",boxShadow:"0 24px 64px rgba(30,58,138,.18)",textAlign:"center",animation:"loginFadeIn .5s ease-out"}}>
         <style>{`@keyframes loginFadeIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}`}</style>
         <div style={{width:60,height:60,borderRadius:16,background:"linear-gradient(135deg,#1E3A8A,#1E2F6B)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,margin:"0 auto 16px",boxShadow:"0 8px 24px rgba(30,58,138,.3)"}}>🏫</div>
@@ -3073,7 +3075,7 @@ export default function App() {
   );
 
   return(
-    <div style={{minHeight:"100vh",fontFamily:"var(--font-th,Sarabun,sans-serif)"}}>
+    <div style={{minHeight:"100vh",fontFamily:"var(--font-th)"}}>
       <style>{CSS}</style>
       {currentUser&&(
         <header className="np" style={{background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",color:"#fff",padding:"0 16px",position:"sticky",top:0,zIndex:300,boxShadow:"0 4px 20px rgba(30,58,138,.35)",overflow:"hidden"}}>
@@ -3094,14 +3096,14 @@ export default function App() {
               {navItems.map(([id,icon,lb])=>{
                 const active=page===id;
                 return <button key={id} onClick={()=>setPage(id)}
-                  style={{padding:"6px 11px",borderRadius:8,cursor:"pointer",fontFamily:"var(--font-th,Sarabun,sans-serif)",fontSize:13,fontWeight:active?700:500,background:active?"rgba(255,255,255,.22)":"transparent",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:active?"#fff":"rgba(255,255,255,.80)",display:"inline-flex",alignItems:"center",gap:4,transition:"all .18s",boxShadow:active?"0 2px 8px rgba(0,0,0,.15)":"none"}}>
+                  style={{padding:"6px 11px",borderRadius:8,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:13,fontWeight:active?700:500,background:active?"rgba(255,255,255,.22)":"transparent",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:active?"#fff":"rgba(255,255,255,.80)",display:"inline-flex",alignItems:"center",gap:4,transition:"all .18s",boxShadow:active?"0 2px 8px rgba(0,0,0,.15)":"none"}}>
                   <span>{icon}</span><span>{lb}</span>
                   {id==="evaluate"&&pendingCount>0&&<span style={{background:"#F59E0B",color:"#1a0000",borderRadius:20,padding:"0 5px",fontSize:10,fontWeight:800,marginLeft:2}}>{pendingCount}</span>}
                 </button>;
               })}
             </nav>
             <button onClick={handleLogout} className="nav-desktop"
-              style={{padding:"7px 14px",borderRadius:8,cursor:"pointer",background:"rgba(255,255,255,.1)",border:"1.5px solid rgba(255,255,255,.3)",color:"#fff",fontFamily:"var(--font-th,Sarabun,sans-serif)",fontSize:13,flexShrink:0,transition:"background .18s",fontWeight:600}}
+              style={{padding:"7px 14px",borderRadius:8,cursor:"pointer",background:"rgba(255,255,255,.1)",border:"1.5px solid rgba(255,255,255,.3)",color:"#fff",fontFamily:"var(--font-th)",fontSize:13,flexShrink:0,transition:"background .18s",fontWeight:600}}
               onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.22)"}
               onMouseLeave={e=>e.currentTarget.style.background="rgba(255,255,255,.1)"}
             >ออก</button>
@@ -3115,13 +3117,13 @@ export default function App() {
               {navItems.map(([id,icon,lb])=>{
                 const active=page===id;
                 return <button key={id} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}
-                  style={{padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th,Sarabun,sans-serif)",fontSize:14,fontWeight:active?700:500,background:active?"rgba(255,255,255,.2)":"rgba(255,255,255,.06)",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
+                  style={{padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:14,fontWeight:active?700:500,background:active?"rgba(255,255,255,.2)":"rgba(255,255,255,.06)",border:`1.5px solid ${active?"rgba(255,255,255,.4)":"transparent"}`,color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
                   <span style={{fontSize:16}}>{icon}</span><span style={{flex:1}}>{lb}</span>
                   {id==="evaluate"&&pendingCount>0&&<span style={{background:"#F59E0B",color:"#1a0000",borderRadius:20,padding:"1px 8px",fontSize:11,fontWeight:800}}>{pendingCount}</span>}
                 </button>;
               })}
               <button onClick={handleLogout}
-                style={{marginTop:6,padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th,Sarabun,sans-serif)",fontSize:14,fontWeight:600,background:"rgba(220,38,38,.18)",border:"1.5px solid rgba(220,38,38,.35)",color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
+                style={{marginTop:6,padding:"11px 14px",borderRadius:10,cursor:"pointer",fontFamily:"var(--font-th)",fontSize:14,fontWeight:600,background:"rgba(220,38,38,.18)",border:"1.5px solid rgba(220,38,38,.35)",color:"#fff",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
                 <span style={{fontSize:16}}>🚪</span><span>ออกจากระบบ</span>
               </button>
             </nav>
