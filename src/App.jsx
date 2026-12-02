@@ -26,6 +26,15 @@ const bkCol    = () => collection(db, "sv_bookings");
 const bkRef    = (id) => doc(db, "sv_bookings", id);
 const usersCol = () => collection(db, "sv_users");
 const userRef  = (id) => doc(db, "sv_users", id);
+// คำขอรีเซ็ตรหัสผ่าน (ส่งจากหน้า login → ผู้ดูแลระบบตั้งรหัสชั่วคราวให้)
+const rrCol    = () => collection(db, "sv_resetRequests");
+const rrRef    = (id) => doc(db, "sv_resetRequests", id);
+const rrIdOf   = (email) => "rr_" + email.toLowerCase().replace(/[^a-z0-9]/g, "_");
+const genTempPassword = () => {
+  const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"; // ไม่มีตัวที่สับสน เช่น 0/O 1/l/I
+  const a = new Uint32Array(8); crypto.getRandomValues(a);
+  return Array.from(a, x => c[x % c.length]).join("");
+};
 
 const fsGet = async (key) => {
   try { const s = await getDoc(cfgRef(key)); return s.exists() ? s.data().value : null; }
@@ -564,7 +573,10 @@ function DonutChart({segments,size=140,thickness=16,centerLabel,centerSub}){
 //  LOGIN & REGISTER
 // ═══════════════════════════════════════════════
 function LoginPage({users,settings,onLogin}){
-  const [isRegister, setIsRegister] = useState(false);
+  const [mode, setMode] = useState("login"); // login | register | forgot
+  const isRegister = mode==="register", isForgot = mode==="forgot";
+  const setIsRegister = v => setMode(v?"register":"login");
+  const [note, setNote] = useState("");
   const [email,setEmail] = useState("");
   const [pw,setPw] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -604,10 +616,22 @@ function LoginPage({users,settings,onLogin}){
     } catch (error) { setErr("เกิดข้อผิดพลาดในการลงทะเบียน"); }
   };
 
+  const doForgot = async () => {
+    const em=email.trim().toLowerCase();
+    if(!em){setErr("กรุณากรอกอีเมลที่ใช้เข้าสู่ระบบ");return;}
+    const u=users.find(x=>(x.email||"").toLowerCase()===em);
+    if(!u){setErr("ไม่พบอีเมลนี้ในระบบ");return;}
+    try {
+      await setDoc(rrRef(rrIdOf(em)),{email:em,userId:u.id,displayName:u.displayName||"",note:note.trim().slice(0,200),createdAt:new Date().toISOString()});
+    } catch { setErr("ส่งคำขอไม่สำเร็จ กรุณาลองใหม่ หรือติดต่อผู้ดูแลระบบโดยตรง"); return; }
+    setMode("login"); setNote(""); setErr("");
+    setMsg("ส่งคำขอแล้ว — ผู้ดูแลระบบจะตั้งรหัสผ่านชั่วคราวและแจ้งให้ทราบ เมื่อเข้าสู่ระบบด้วยรหัสชั่วคราว ระบบจะให้ตั้งรหัสใหม่");
+  };
+
   const curTerm = termOfDate(today(), settings.terms);
   const [nowText, setNowText] = useState(()=>new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"}));
   useEffect(()=>{ const t=setInterval(()=>setNowText(new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})),30000); return ()=>clearInterval(t); },[]);
-  const submit = isRegister?doRegister:doLogin;
+  const submit = isForgot?doForgot:isRegister?doRegister:doLogin;
   const onEnter = e => { if(e.key==="Enter") submit(); };
 
   return(
@@ -641,7 +665,7 @@ function LoginPage({users,settings,onLogin}){
           </div>
           <div style={{minWidth:0,lineHeight:1.3}}>
             <div style={{fontWeight:800,fontSize:17,color:"#172554"}}>ระบบนิเทศการสอน</div>
-            <div style={{fontWeight:800,fontSize:17,color:"#2563EB"}}>{isRegister?"ลงทะเบียนบัญชีใหม่":"เข้าสู่ระบบ"}</div>
+            <div style={{fontWeight:800,fontSize:17,color:"#2563EB"}}>{isForgot?"ลืมรหัสผ่าน":isRegister?"ลงทะเบียนบัญชีใหม่":"เข้าสู่ระบบ"}</div>
             <div style={{fontSize:12,color:"#64748B",marginTop:1}}>{settings.schoolName}</div>
           </div>
         </div>
@@ -653,6 +677,7 @@ function LoginPage({users,settings,onLogin}){
         {err&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:12,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600,animation:"shake .4s"}}>⚠️ {err}</div>}
         {msg&&<div style={{background:"#D1FAE5",color:"#065F46",borderRadius:12,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>✅ {msg}</div>}
 
+        {isForgot&&<div style={{fontSize:13,color:"#475569",background:"#F1F5F9",borderRadius:12,padding:"9px 13px",marginBottom:12,lineHeight:1.6}}>กรอกอีเมลที่ใช้เข้าสู่ระบบ แล้วกดส่งคำขอ ผู้ดูแลระบบจะตั้งรหัสผ่านชั่วคราวและแจ้งให้ทราบ</div>}
         {isRegister&&(
           <div className="lp-field">
             <span className="lp-ic">👤</span>
@@ -665,13 +690,20 @@ function LoginPage({users,settings,onLogin}){
           <input className="lp-input" type="email" value={email} aria-label="อีเมลโรงเรียน" autoComplete="username"
             onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={`อีเมลโรงเรียน (yourname@${domain})`}/>
         </div>
-        <div className="lp-field">
+        {isForgot&&(
+          <div className="lp-field">
+            <span className="lp-ic">💬</span>
+            <input className="lp-input" value={note} aria-label="หมายเหตุถึงผู้ดูแลระบบ" maxLength={200}
+              onChange={e=>setNote(e.target.value)} onKeyDown={onEnter} placeholder="หมายเหตุ เช่น ช่องทางติดต่อกลับ (ไม่บังคับ)"/>
+          </div>
+        )}
+        {!isForgot&&<div className="lp-field">
           <span className="lp-ic">🔒</span>
           <input className="lp-input" type={show?"text":"password"} value={pw} aria-label="รหัสผ่าน" autoComplete={isRegister?"new-password":"current-password"}
             onChange={e=>{setPw(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder="รหัสผ่าน" style={{paddingRight:44}}/>
           <button type="button" onClick={()=>setShow(!show)} aria-label={show?"ซ่อนรหัสผ่าน":"แสดงรหัสผ่าน"}
             style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:16,opacity:.55,padding:0,lineHeight:1}}>{show?"🙈":"👁️"}</button>
-        </div>
+        </div>}
         {isRegister&&(
           <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,fontSize:13,color:"#475569",cursor:"pointer"}}>
             <input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)} style={{width:16,height:16,accentColor:"#2563EB"}}/>
@@ -679,12 +711,15 @@ function LoginPage({users,settings,onLogin}){
           </label>
         )}
 
-        <button className="lp-btn" onClick={submit} style={{marginTop:isRegister?0:4}}>{isRegister?"📝 ลงทะเบียน":"➜ เข้าสู่ระบบ"}</button>
+        <button className="lp-btn" onClick={submit} style={{marginTop:isRegister?0:4}}>{isForgot?"📨 ส่งคำขอรีเซ็ตรหัสผ่าน":isRegister?"📝 ลงทะเบียน":"➜ เข้าสู่ระบบ"}</button>
 
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginTop:14,flexWrap:"wrap"}}>
-          <button className="lp-link" onClick={()=>{setIsRegister(!isRegister);setErr("");setMsg("");}}>
-            {isRegister?"มีบัญชีแล้ว? เข้าสู่ระบบ":"ยังไม่มีบัญชี? ลงทะเบียน"}
-          </button>
+          {mode==="login"
+            ? <span style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                <button className="lp-link" onClick={()=>{setMode("forgot");setErr("");setMsg("");}}>ลืมรหัสผ่าน?</button>
+                <button className="lp-link" onClick={()=>{setMode("register");setErr("");setMsg("");}}>ลงทะเบียน</button>
+              </span>
+            : <button className="lp-link" onClick={()=>{setMode("login");setErr("");setMsg("");}}>← กลับไปหน้าเข้าสู่ระบบ</button>}
           <span style={{fontSize:11.5,color:"#94A3B8"}}>สำหรับบุคลากร @{domain}</span>
         </div>
       </div>
@@ -2691,6 +2726,40 @@ function ProfileTab({ currentUser }) {
   );
 }
 
+// ─── บังคับตั้งรหัสผ่านใหม่ หลังเข้าสู่ระบบด้วยรหัสชั่วคราว ───
+function ForceChangePassword({ currentUser, onLogout }) {
+  const [pw1,setPw1]=useState(""), [pw2,setPw2]=useState(""), [show,setShow]=useState(false);
+  const [err,setErr]=useState(""), [saving,setSaving]=useState(false);
+  const save = async () => {
+    setErr("");
+    if(pw1.length<4){setErr("รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร");return;}
+    if(pw1===currentUser.password){setErr("กรุณาตั้งรหัสใหม่ที่ไม่ใช่รหัสชั่วคราว");return;}
+    if(pw1!==pw2){setErr("รหัสผ่านทั้งสองช่องไม่ตรงกัน");return;}
+    setSaving(true);
+    try { await updateDoc(userRef(currentUser.id),{password:pw1,mustChangePassword:false}); }
+    catch { setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
+  };
+  return (
+    <div className="card" style={{maxWidth:440,margin:"40px auto"}}>
+      <div style={{fontSize:34,textAlign:"center"}}>🔑</div>
+      <h2 style={{fontWeight:800,fontSize:19,color:"#172554",textAlign:"center",margin:"6px 0 4px"}}>ตั้งรหัสผ่านใหม่</h2>
+      <p style={{fontSize:13,color:"var(--TS)",textAlign:"center",marginBottom:18}}>คุณเข้าสู่ระบบด้วยรหัสผ่านชั่วคราว กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน</p>
+      <div className="frow"><label className="flbl">รหัสผ่านใหม่</label>
+        <div style={{position:"relative"}}>
+          <input className="inp" type={show?"text":"password"} value={pw1} onChange={e=>{setPw1(e.target.value);setErr("");}} placeholder="อย่างน้อย 4 ตัวอักษร" autoComplete="new-password" style={{paddingRight:44}}/>
+          <button type="button" onClick={()=>setShow(!show)} aria-label={show?"ซ่อนรหัสผ่าน":"แสดงรหัสผ่าน"} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:16,padding:0,lineHeight:1}}>{show?"🙈":"👁️"}</button>
+        </div>
+      </div>
+      <div className="frow"><label className="flbl">ยืนยันรหัสผ่านใหม่</label>
+        <input className="inp" type={show?"text":"password"} value={pw2} onChange={e=>{setPw2(e.target.value);setErr("");}} onKeyDown={e=>e.key==="Enter"&&save()} autoComplete="new-password"/>
+      </div>
+      {err&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:10,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>⚠️ {err}</div>}
+      <button onClick={save} disabled={saving} className="btn bp" style={{width:"100%",padding:12,fontSize:15}}>💾 {saving?"กำลังบันทึก...":"บันทึกรหัสผ่านใหม่"}</button>
+      <button onClick={onLogout} className="btn bo" style={{width:"100%",marginTop:8,fontSize:13}}>ออกจากระบบ</button>
+    </div>
+  );
+}
+
 // ═══════════════════════════════════════════════
 //  USERS TAB
 // ═══════════════════════════════════════════════
@@ -2805,8 +2874,21 @@ function USection({ title, icon, color, count, children, emptyText }) {
   );
 }
 
-function UsersTab({ users }) {
+function UsersTab({ users, resetRequests=[] }) {
   const [modal, setModal] = useState(null);
+  const [resetDone, setResetDone] = useState(null); // {user, temp}
+  const resetPassword = async (u, req) => {
+    if(!u){ if(req&&confirm(`ไม่พบบัญชี ${req.email} ในระบบ ลบคำขอนี้?`)) await deleteDoc(rrRef(req.id)); return; }
+    if(!confirm(`ตั้งรหัสผ่านชั่วคราวใหม่ให้ ${u.displayName}?\nรหัสเดิมจะใช้ไม่ได้ทันที`)) return;
+    const temp = genTempPassword();
+    try {
+      await updateDoc(userRef(u.id),{password:temp,mustChangePassword:true});
+      const rid = req?.id || rrIdOf(u.email||"");
+      if(req || resetRequests.some(r=>r.id===rid)) await deleteDoc(rrRef(rid));
+      setResetDone({user:u,temp});
+    } catch { alert("รีเซ็ตไม่สำเร็จ กรุณาลองใหม่"); }
+  };
+  const keyBtn = u => <button onClick={()=>resetPassword(u)} title="รีเซ็ตรหัสผ่าน" aria-label={`รีเซ็ตรหัสผ่าน ${u.displayName}`} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f59e0b",background:"#fffbeb",color:"#b45309",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🔑</button>;
   const updateStatus = id => updateDoc(userRef(id),{approved:true});
   const updateRole   = (id,role) => updateDoc(userRef(id),{role,roles:[role]});
   const removeUser   = id => { if(confirm("ยืนยันการลบผู้ใช้งานรายนี้?")) deleteDoc(userRef(id)); };
@@ -2846,6 +2928,33 @@ function UsersTab({ users }) {
           </div>
         ))}
       </div>
+      {resetRequests.length>0&&(
+        <div style={{marginBottom:20}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,padding:"10px 14px",background:"#FEF2F2",borderRadius:10,border:"1.5px solid #FCA5A5"}}>
+            <span style={{fontSize:16}}>🔑</span>
+            <span style={{fontWeight:800,fontSize:14,color:"#991B1B"}}>คำขอรีเซ็ตรหัสผ่าน ({resetRequests.length})</span>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {[...resetRequests].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).map(r=>{
+              const u=users.find(x=>x.id===r.userId)||users.find(x=>(x.email||"").toLowerCase()===r.email);
+              return (
+                <div key={r.id} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#FFF7F7",border:"1.5px solid #FECACA",borderRadius:12,padding:"12px 16px"}}>
+                  <UAvatar name={u?.displayName||r.email} role={getPrimaryRole(u)} size={42}/>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <div style={{fontWeight:700,fontSize:14}}>{u?.displayName||"(ไม่พบบัญชี)"}</div>
+                    <div style={{fontSize:12,color:"var(--TS)"}}>{r.email} · ขอเมื่อ {r.createdAt?`${fmtDate(r.createdAt.slice(0,10))} ${new Date(r.createdAt).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})} น.`:"-"}</div>
+                    {r.note&&<div style={{fontSize:12,color:"#475569",marginTop:3}}>💬 {r.note}</div>}
+                  </div>
+                  <div style={{display:"flex",gap:7,flexShrink:0}}>
+                    <button onClick={()=>resetPassword(u,r)} style={{padding:"7px 14px",borderRadius:8,border:"none",background:"#f59e0b",color:"#1a0000",fontWeight:700,fontSize:12.5,cursor:"pointer",fontFamily:"var(--font-th)"}}>🔑 ตั้งรหัสชั่วคราว</button>
+                    <button onClick={()=>{if(confirm("ยกเลิกคำขอนี้?")) deleteDoc(rrRef(r.id));}} style={{padding:"7px 12px",borderRadius:8,border:"1.5px solid var(--BD)",background:"#fff",color:"#475569",fontWeight:700,fontSize:12.5,cursor:"pointer",fontFamily:"var(--font-th)"}}>ยกเลิก</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {pending.length>0&&(
         <div style={{marginBottom:20}}>
           <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,padding:"10px 14px",background:"#fffbeb",borderRadius:10,border:"1.5px solid #fbbf24"}}>
@@ -2893,8 +3002,10 @@ function UsersTab({ users }) {
                       <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
                     </select>
                   )}
+                  {isSA&&<div style={{flexShrink:0}}>{keyBtn(u)}</div>}
                   {!isSA&&(
                     <div style={{display:"flex",gap:6,flexShrink:0}}>
+                      {keyBtn(u)}
                       <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
                       <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
                     </div>
@@ -2950,6 +3061,7 @@ function UsersTab({ users }) {
                             <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
                           </select>
                           <div style={{display:"flex",gap:6,flexShrink:0}}>
+                            {keyBtn(u)}
                             <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
                             <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
                           </div>
@@ -2964,6 +3076,21 @@ function UsersTab({ users }) {
         </div>
       </div>
       {modal&&<UserModal user={modal.user} onClose={()=>setModal(null)} onSave={handleSave}/>}
+      {resetDone&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(15,23,42,.45)",backdropFilter:"blur(4px)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={e=>e.target===e.currentTarget&&setResetDone(null)}>
+          <div className="card" style={{maxWidth:420,width:"100%",textAlign:"center"}}>
+            <div style={{fontSize:34}}>🔑</div>
+            <h3 style={{fontWeight:800,fontSize:17,color:"#172554",margin:"6px 0 4px"}}>ตั้งรหัสผ่านชั่วคราวแล้ว</h3>
+            <p style={{fontSize:13,color:"var(--TS)",marginBottom:14}}>แจ้งรหัสนี้ให้ <b>{resetDone.user.displayName}</b> ({resetDone.user.email})<br/>เมื่อเข้าสู่ระบบ ระบบจะบังคับให้ตั้งรหัสใหม่</p>
+            <div style={{fontFamily:"ui-monospace,Consolas,monospace",fontSize:26,fontWeight:800,letterSpacing:3,background:"#F1F5F9",border:"1.5px dashed #94A3B8",borderRadius:12,padding:"12px 8px",userSelect:"all",color:"#0F172A"}}>{resetDone.temp}</div>
+            <div style={{display:"flex",gap:8,marginTop:14}}>
+              <button className="btn bx" style={{flex:1}} onClick={()=>{ try{ navigator.clipboard.writeText(`รหัสผ่านชั่วคราวระบบนิเทศการสอน\nอีเมล: ${resetDone.user.email}\nรหัสผ่าน: ${resetDone.temp}\n(เข้าสู่ระบบแล้วระบบจะให้ตั้งรหัสใหม่)`); alert("คัดลอกแล้ว"); }catch{ /* ignore */ } }}>📋 คัดลอกข้อความ</button>
+              <button className="btn bp" style={{flex:1}} onClick={()=>setResetDone(null)}>เสร็จสิ้น</button>
+            </div>
+            <p style={{fontSize:11.5,color:"#B45309",marginTop:10}}>รหัสนี้จะแสดงครั้งเดียว ปิดหน้าต่างแล้วจะดูอีกไม่ได้</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2990,6 +3117,7 @@ export default function App() {
   const [users,        setUsers       ] = useState([]);
   const [ttDoc,        setTtDoc       ] = useState(null);
   const [ttExc,        setTtExc       ] = useState([]);
+  const [resetReqsRaw, setResetReqs   ] = useState([]);
 
   useEffect(()=>{
     (async()=>{
@@ -3028,6 +3156,14 @@ export default function App() {
     });
     return ()=>unsub();
   },[loaded,currentUser?.id]);
+
+  const isSysAdmin = hasRole(currentUser,"sysadmin");
+  useEffect(()=>{
+    if(!isSysAdmin) return;
+    const unsub = onSnapshot(rrCol(), snap=>setResetReqs(snap.docs.map(d=>({...d.data(),id:d.id}))), ()=>setResetReqs([]));
+    return ()=>unsub();
+  },[isSysAdmin]);
+  const resetReqs = isSysAdmin ? resetReqsRaw : [];
 
   const addBooking    = async (nb) => await setDoc(bkRef(nb.id),nb);
   const updateBooking = async (up) => await setDoc(bkRef(up.id),up);
@@ -3116,6 +3252,7 @@ export default function App() {
               <button key={id} className={`nav-item${page===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
                 <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
                 {id==="evaluate"&&pendingCount>0&&<span className="nav-badge">{pendingCount}</span>}
+                {id==="users"&&resetReqs.length>0&&<span className="nav-badge" title="คำขอรีเซ็ตรหัสผ่าน">🔑 {resetReqs.length}</span>}
               </button>
             ))}
           </nav>
@@ -3135,13 +3272,14 @@ export default function App() {
       )}
       <main className={currentUser?"app-content":""} style={currentUser?{maxWidth:1180,margin:"0 auto",padding:"20px 18px 60px"}:undefined}>
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
-        {currentUser&&(<div key={page} className="page-fade">
+        {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
+        {currentUser&&!currentUser.mustChangePassword&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
           {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
           {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
-          {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
+          {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
           {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
           {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
