@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { initializeApp } from "firebase/app";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
@@ -200,39 +200,88 @@ const evalStatusList = b => [
 const pendingEvaluatorNames = b => evalStatusList(b).filter(e=>!e.submitted).map(e=>e.name).filter(Boolean);
 const gradeOf        = pct => pct>=90?{label:"ดีเยี่ยม",color:"#14532D",bg:"#D1FAE5"}:pct>=80?{label:"ดีมาก",color:"#166634",bg:"#DCFCE7"}:pct>=70?{label:"ดี",color:"#78350F",bg:"#FEF3C7"}:pct>=60?{label:"พอใช่",color:"#78350F",bg:"#FEF3C7"}:{label:"ปรับปรุง",color:"#7F1D1D",bg:"#FEE2E2"};
 const userBusy       = (uid2,date,time,bks,excId=null) => { if(!uid2) return false; return bks.some(b=>b.id!==excId&&b.date===date&&b.time===time&&(b.teacherId===uid2||b.adminId===uid2||b.teacher1Id===uid2||b.teacher2Id===uid2)); };
-// ─── ตารางสอน (src/timetable.js) — ใช้หาคาบว่างของครู ───
+// ─── ตารางสอน — ใช้หาคาบว่างของครู ───
+// ข้อมูลหลัก: อัปโหลด CSV ใน ตั้งค่า > ตารางสอน (เก็บที่ sv_config/timetable) ถ้ายังไม่เคยอัปโหลดใช้ src/timetable.js
+// รายการโยก/ยกเว้นรายวัน: sv_config/timetableExceptions = [{id,userId,date,period,status:"busy"|"free",note}]
 const NAME_PREFIX = /^(ว่าที่\s*ร(?:้อย)?\.?\s*ต(?:รี)?\.?(?:หญิง)?|นางสาว|น\.ส\.|นาง|นาย|ครู|ดร\.|Mrs?\.|Ms\.|Miss)\s*/i;
 const normName = s => {
   let t=(s||"").trim(), prev;
   do { prev=t; t=t.replace(NAME_PREFIX,""); } while(t!==prev);
   return t.replace(/\([^)]*\)/g," ").replace(/[.\s]+/g," ").trim().toLowerCase();
 };
-const TT_NORM = TIMETABLE.map(t=>{ const n=normName(t.name); const [first="",...rest]=n.split(" "); return {...t,norm:n,first,last:rest.join(" ")}; });
-const autoTimetableOf = user => {
-  const n=normName(user?.displayName); if(!n) return null;
-  const exact=TT_NORM.find(t=>t.norm===n||t.norm.replace(/ /g,"")===n.replace(/ /g,""));
+const BUILTIN_TIMETABLE = { term:TIMETABLE_TERM, teachers:TIMETABLE, uploadedAt:null };
+// รวมข้อมูลตารางสอนเป็น context เดียว ส่งให้ทุกหน้าที่ต้องเช็กคาบว่าง
+const makeTT = (doc,map,exceptions) => {
+  const d = doc?.teachers?.length ? doc : BUILTIN_TIMETABLE;
+  const list = d.teachers.map(t=>{ const n=normName(t.name); const [first="",...rest]=n.split(" "); return {...t,norm:n,first,last:rest.join(" ")}; });
+  const exc = {};
+  (exceptions||[]).forEach(e=>{ exc[`${e.userId}|${e.date}|${e.period}`]=e; });
+  return { term:d.term||"", uploadedAt:d.uploadedAt||null, builtin:d===BUILTIN_TIMETABLE, list, map:map||{}, exceptions:exceptions||[], exc };
+};
+const autoTimetableOf = (user,tt) => {
+  const n=normName(user?.displayName); if(!n||!tt) return null;
+  const exact=tt.list.find(t=>t.norm===n||t.norm.replace(/ /g,"")===n.replace(/ /g,""));
   if(exact) return exact;
   const [first="",...rest]=n.split(" "), last=rest.join(" ");
-  const both=TT_NORM.filter(t=>t.first===first&&last&&(t.last===last||t.last.startsWith(last)||last.startsWith(t.last)));
+  const both=tt.list.filter(t=>t.first===first&&last&&(t.last===last||t.last.startsWith(last)||last.startsWith(t.last)));
   if(both.length===1) return both[0];
-  const byFirst=TT_NORM.filter(t=>t.first===first);
+  const byFirst=tt.list.filter(t=>t.first===first);
   return byFirst.length===1 ? byFirst[0] : null;
 };
-// settings.timetableMap[userId] = รหัสครูในตารางสอน (หรือ "none" = ไม่มีตารางสอน) — ใช้แทนการจับคู่ชื่ออัตโนมัติ
-const timetableOf = (user,settings) => {
-  const code = settings?.timetableMap?.[user?.id];
+// tt.map[userId] = รหัสครูในตารางสอน (หรือ "none" = ไม่มีตารางสอน) — ใช้แทนการจับคู่ชื่ออัตโนมัติ
+const timetableOf = (user,tt) => {
+  const code = tt?.map?.[user?.id];
   if(code==="none") return null;
-  if(code) return TT_NORM.find(t=>t.code===code)||null;
-  return autoTimetableOf(user);
+  if(code) return tt.list.find(t=>t.code===code)||null;
+  return autoTimetableOf(user,tt);
 };
 const periodOf  = time => TIME_SLOTS.indexOf(time)+1;
 const weekdayOf = date => new Date(`${date}T00:00:00`).getDay();
 const isSchoolDay = date => { const d=weekdayOf(date); return d>=1&&d<=5; };
-// true = มีคาบสอน/กิจกรรม, false = คาบว่าง, null = ไม่มีข้อมูลตารางสอน
-const teachingAt = (user,date,time,settings) => {
-  const tt=timetableOf(user,settings); if(!tt) return null;
+// ตามตารางสอนปกติ (ไม่รวมรายการโยก): true = มีคาบสอน/กิจกรรม, false = ว่าง, null = ไม่มีข้อมูล
+const baseTeachingAt = (user,date,period,tt) => {
+  const row=timetableOf(user,tt); if(!row) return null;
   const d=weekdayOf(date); if(d<1||d>5) return false;
-  return (tt.busy[d-1]||"").includes(String(periodOf(time)));
+  return (row.busy[d-1]||"").includes(String(period));
+};
+const exceptionAt = (user,date,period,tt) => tt?.exc?.[`${user?.id}|${date}|${period}`]||null;
+// สถานะจริงของคาบนั้น (รายการโยกรายวันมีผลก่อนตารางสอนปกติ)
+const teachingAt = (user,date,time,tt) => {
+  const p=periodOf(time), e=exceptionAt(user,date,p,tt);
+  if(e) return e.status==="busy";
+  return baseTeachingAt(user,date,p,tt);
+};
+// แปลง CSV ของชีทตารางสอน (หัวตาราง a101..a509) → {term, teachers:[{code,name,busy}]}
+const parseCSV = text => {
+  const rows=[]; let row=[], cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; } else cell+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(cell); cell=""; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cell); rows.push(row); row=[]; cell=""; }
+    else cell+=c;
+  }
+  if(cell||row.length){ row.push(cell); rows.push(row); }
+  return rows;
+};
+const parseTimetableCSV = text => {
+  const rows=parseCSV(text.replace(/^\uFEFF/,""));
+  const hi=rows.findIndex(r=>r.includes("a101")&&r.includes("a509"));
+  if(hi<0) throw new Error("ไม่พบหัวตาราง a101–a509 — ต้องเป็นไฟล์ CSV จากชีทที่ 1 (ตารางสอนครู)");
+  const hdr=rows[hi], col={};
+  for(let d=1;d<=5;d++) for(let p=1;p<=9;p++){ const k=`a${d}0${p}`, idx=hdr.indexOf(k); if(idx<0) throw new Error(`ไม่พบคอลัมน์ ${k}`); col[k]=idx; }
+  const teachers=[], seen=new Set(); let term="";
+  rows.slice(hi+1).forEach(r=>{
+    const title=r.find(c=>/ตารางสอน\s+\d{3,}/.test(c||""))||"";
+    const m=title.match(/ตารางสอน\s+(\d{3,})\s+(.*?)\s+ภาคเรียนที่\s*(\S+)/);
+    if(!m||seen.has(m[1])) return;
+    seen.add(m[1]); term=term||m[3];
+    const busy=[1,2,3,4,5].map(d=>[1,2,3,4,5,6,7,8,9].filter(p=>(r[col[`a${d}0${p}`]]||"").trim()).join(""));
+    teachers.push({code:m[1],name:m[2].trim(),busy});
+  });
+  if(!teachers.length) throw new Error("ไม่พบข้อมูลครูในไฟล์ (คอลัมน์แรกต้องขึ้นต้นด้วย \"ตารางสอน <รหัส> <ชื่อ> ภาคเรียนที่ ...\")");
+  return {term,teachers};
 };
 const isEvaluator    = (userId,bookings) => bookings.some(b=>b.adminId===userId||b.teacher1Id===userId||b.teacher2Id===userId);
 const getStartOfAcademicYear = () => {
@@ -1360,7 +1409,7 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่ม�
   );
 }
 
-function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,onDelete}){
+function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave,onDelete}){
   const todayStr=today();
   const drawKey=`sv_draw_${currentUser.id}`;
   // ผลจุ่มกรรมการท่านที่ 3 ผูกกับวัน+คาบที่เลือก (เก็บไว้ในเครื่อง กันการรีเฟรชเพื่อจุ่มใหม่)
@@ -1396,7 +1445,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
     return "";
   };
   // ครูต่างกลุ่มสาระที่ว่างตามตารางสอน และยังไม่ติดนิเทศคาบนั้น
-  const freeOtherAt=(date,t)=>otherGroupTeachers.filter(x=>teachingAt(x,date,t,settings)===false&&!userBusy(x.id,date,t,bookings));
+  const freeOtherAt=(date,t)=>otherGroupTeachers.filter(x=>teachingAt(x,date,t,tt)===false&&!userBusy(x.id,date,t,bookings));
   const slotChosen=!!(selDate&&selTime);
   const slotValid=slotChosen&&!slotBlockReason(selDate,selTime);
 
@@ -1404,7 +1453,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
   const sameGroupTeachers=(myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers)
     .filter(t=>!slotChosen||!userBusy(t.id,selDate,selTime,bookings));
   const t1Eff=sameGroupTeachers.some(t=>t.id===t1Id)?t1Id:"";
-  const t1Note=t=>{ if(!slotChosen) return null; const v=teachingAt(t,selDate,selTime,settings);
+  const t1Note=t=>{ if(!slotChosen) return null; const v=teachingAt(t,selDate,selTime,tt);
     return v===false?{text:"ว่าง",color:"#065F46",bg:"#D1FAE5"}:v===true?{text:"มีคาบสอน",color:"#92400E",bg:"#FEF3C7"}:null; };
 
   // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก — ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว ──
@@ -1417,7 +1466,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
   const drawnTeacher=drawForSlot?teachers.find(t=>t.id===drawForSlot.id)||null:null;
   const t2Id=drawnTeacher?.id||"";
   const drawnStillFree=!!drawnTeacher&&drawCandidates.some(t=>t.id===t2Id);
-  const noTimetableCount=otherGroupTeachers.filter(t=>!timetableOf(t,settings)).length;
+  const noTimetableCount=otherGroupTeachers.filter(t=>!timetableOf(t,tt)).length;
 
   const classInfoValid = !!(subject.trim()&&grade&&roomNum&&physRoom.trim());
   const committeeValid = !!(adminId&&t1Eff&&t2Id);
@@ -1548,7 +1597,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,on
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))",gap:8}}>
           {TIME_SLOTS.map(t=>{
             const reason=slotBlockReason(selDate,t), blocked=!!reason, isSel=selTime===t;
-            const mine=teachingAt(currentUser,selDate,t,settings)===true;
+            const mine=teachingAt(currentUser,selDate,t,tt)===true;
             const nFree=blocked?0:freeOtherAt(selDate,t).length;
             const [range,label]=t.split("\n");
             return <button key={t} disabled={blocked} onClick={()=>pickTime(t)}
@@ -2063,7 +2112,7 @@ ${!isTeacher ? `
   );
 }
 
-function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,onSaveStructure,onSaveBlocked}){
+function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
   const [tab, setTab] = useState("general");
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
@@ -2097,8 +2146,54 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const [ttFilter, setTtFilter] = useState("unmatched");
   const [ttSaving, setTtSaving] = useState(false);
   const [ttMsg, setTtMsg] = useState("");
-  const ttRows = supTeachers.map(t=>({t,auto:autoTimetableOf(t),tt:timetableOf(t,{timetableMap:ttMap})}));
+  const ttView = {...tt, map:ttMap};
+  const ttRows = supTeachers.map(t=>({t,auto:autoTimetableOf(t,tt),tt:timetableOf(t,ttView)}));
   const ttUnmatched = ttRows.filter(r=>!r.tt).length;
+  // อัปโหลดไฟล์ CSV ตารางสอน
+  const [ttPreview, setTtPreview] = useState(null);
+  const [ttUpErr, setTtUpErr] = useState("");
+  const [ttUpSaving, setTtUpSaving] = useState(false);
+  const onTtFile = async e => {
+    const f=e.target.files?.[0]; e.target.value=""; if(!f) return;
+    setTtUpErr(""); setTtPreview(null);
+    try {
+      const parsed=parseTimetableCSV(await f.text());
+      const old=new Map(tt.list.map(x=>[x.code,x]));
+      const added=parsed.teachers.filter(x=>!old.has(x.code));
+      const removed=tt.list.filter(x=>!parsed.teachers.some(y=>y.code===x.code));
+      const changed=parsed.teachers.filter(x=>old.has(x.code)&&old.get(x.code).busy.join("|")!==x.busy.join("|"));
+      setTtPreview({...parsed,fileName:f.name,added,removed,changed});
+    } catch(err){ setTtUpErr(err.message||"อ่านไฟล์ไม่สำเร็จ"); }
+  };
+  const confirmTtUpload = async () => {
+    setTtUpSaving(true);
+    try {
+      await onSaveTimetable({term:ttPreview.term,teachers:ttPreview.teachers,fileName:ttPreview.fileName,uploadedAt:new Date().toISOString()});
+      setTtPreview(null); setTtMsg("✅ อัปเดตตารางสอนเรียบร้อยแล้ว"); setTimeout(()=>setTtMsg(""),4000);
+    } catch { setTtUpErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); }
+    setTtUpSaving(false);
+  };
+  // โยก/ยกเว้นรายวัน
+  const [exUser, setExUser] = useState("");
+  const [exDate, setExDate] = useState(today());
+  const [exNote, setExNote] = useState("");
+  const [exBusy, setExBusy] = useState(false);
+  const exTeacher = supTeachers.find(t=>t.id===exUser);
+  const toggleException = async period => {
+    if(!exTeacher||!exDate||exBusy) return;
+    const cur=exceptionAt(exTeacher,exDate,period,tt);
+    let next;
+    if(cur) next=tt.exceptions.filter(e=>e.id!==cur.id);
+    else {
+      const base=baseTeachingAt(exTeacher,exDate,period,tt);
+      next=[...tt.exceptions,{id:uid(),userId:exTeacher.id,userName:exTeacher.displayName,date:exDate,period,status:base===false?"busy":"free",note:exNote.trim(),createdAt:new Date().toISOString()}];
+    }
+    setExBusy(true); await onSaveTtExc(next); setExBusy(false);
+  };
+  const removeException = async id => { await onSaveTtExc(tt.exceptions.filter(e=>e.id!==id)); };
+  const upcomingExc = tt.exceptions.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)||a.period-b.period);
+  const pastExcCount = tt.exceptions.length-upcomingExc.length;
+  const clearPastExc = async () => { if(!confirm(`ลบรายการโยกที่ผ่านมาแล้ว ${pastExcCount} รายการ?`)) return; await onSaveTtExc(upcomingExc); };
   const saveTimetableMap = async () => {
     setTtSaving(true);
     const m = Object.fromEntries(Object.entries(ttMap).filter(([,v])=>v));
@@ -2222,35 +2317,129 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
         </div>
       )}
       {tab==="timetable"&&(
-        <div className="card" style={{maxWidth:820}}>
-          <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ตารางสอนครู (ภาคเรียนที่ {TIMETABLE_TERM})</h3>
-          <p style={{fontSize:13,color:"var(--TS)",marginBottom:12}}>
-            ใช้หาคาบว่างสำหรับจุ่มกรรมการท่านที่ 3 — ระบบจับคู่ผู้ใช้กับตารางสอนจากชื่อ-นามสกุลอัตโนมัติ
-            ถ้าจับคู่ไม่ได้หรือผิด ให้เลือกเองแล้วกดบันทึก ครูที่ไม่มีตารางสอนจะไม่อยู่ในกล่องจุ่ม
-          </p>
-          <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
-            <span style={{fontSize:13,fontWeight:700,color:ttUnmatched?"#B45309":"var(--G)"}}>{ttUnmatched?`⚠️ ยังจับคู่ไม่ได้ ${ttUnmatched} คน`:"✅ จับคู่ครบทุกคน"} จากครู {ttRows.length} คน</span>
-            <div style={{marginLeft:"auto",display:"flex",gap:6}}>
-              {[["unmatched","ยังไม่จับคู่"],["all","ทั้งหมด"]].map(([k,lb])=>(
-                <button key={k} onClick={()=>setTtFilter(k)} style={{padding:"4px 12px",borderRadius:20,border:`1.5px solid ${ttFilter===k?"var(--P)":"var(--BD)"}`,background:ttFilter===k?"var(--P)":"#fff",color:ttFilter===k?"#fff":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{lb}</button>
-              ))}
+        <div style={{display:"flex",flexDirection:"column",gap:16,maxWidth:860}}>
+          <div className="card">
+            <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>① ข้อมูลตารางสอน</h3>
+            <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
+              <span style={{fontSize:12.5,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:20,padding:"4px 12px"}}>ภาคเรียนที่ {tt.term||"-"}</span>
+              <span style={{fontSize:12.5,fontWeight:700,background:"#F3F4F6",color:"#374151",borderRadius:20,padding:"4px 12px"}}>ครู {tt.list.length} คน</span>
+              <span style={{fontSize:12.5,fontWeight:600,background:"#F3F4F6",color:"#374151",borderRadius:20,padding:"4px 12px"}}>
+                {tt.builtin?"ข้อมูลตั้งต้นในระบบ (ยังไม่เคยอัปโหลด)":`อัปโหลดล่าสุด ${fmtDate(tt.uploadedAt.slice(0,10))} ${new Date(tt.uploadedAt).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})} น.`}
+              </span>
             </div>
+            <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10,lineHeight:1.7}}>
+              เมื่อตารางสอนเปลี่ยน: เปิด Google Sheet ตารางสอน → ไปที่ชีทตารางสอนครู (ชีทที่ 1) → <b>ไฟล์ → ดาวน์โหลด → ค่าที่คั่นด้วยจุลภาค (.csv)</b> แล้วอัปโหลดไฟล์ที่นี่
+              (Google ดาวน์โหลดเฉพาะชีทที่เปิดอยู่ จึงต้องเปิดชีทที่ 1 ก่อน) · ช่องที่มีข้อความ = ไม่ว่าง, ช่องว่าง = คาบว่าง
+            </p>
+            <label className="btn bp" style={{display:"inline-flex",alignItems:"center",gap:6,cursor:"pointer"}}>
+              📤 เลือกไฟล์ CSV ตารางสอน
+              <input type="file" accept=".csv,text/csv" onChange={onTtFile} style={{display:"none"}}/>
+            </label>
+            {ttUpErr&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:8,padding:"9px 13px",marginTop:12,fontSize:13,fontWeight:600}}>⚠️ {ttUpErr}</div>}
+            {ttPreview&&(
+              <div style={{marginTop:14,border:"1.5px solid #A7F3D0",background:"#F0FDF4",borderRadius:10,padding:"14px 16px"}}>
+                <div style={{fontWeight:700,fontSize:14,color:"#065F46",marginBottom:8}}>ตรวจสอบก่อนบันทึก — {ttPreview.fileName}</div>
+                <div style={{fontSize:13,lineHeight:1.8}}>
+                  <div>📆 ภาคเรียนที่ <b>{ttPreview.term||"-"}</b> · ครู <b>{ttPreview.teachers.length}</b> คน</div>
+                  <div>✏️ ตารางเปลี่ยน <b>{ttPreview.changed.length}</b> คน{ttPreview.changed.length>0&&<span style={{color:"var(--TS)"}}>: {ttPreview.changed.slice(0,8).map(x=>x.name).join(", ")}{ttPreview.changed.length>8?` และอีก ${ttPreview.changed.length-8} คน`:""}</span>}</div>
+                  {ttPreview.added.length>0&&<div>➕ ครูใหม่ <b>{ttPreview.added.length}</b> คน: <span style={{color:"var(--TS)"}}>{ttPreview.added.map(x=>x.name).join(", ")}</span></div>}
+                  {ttPreview.removed.length>0&&<div style={{color:"#B45309"}}>➖ ไม่มีในไฟล์ใหม่ <b>{ttPreview.removed.length}</b> คน: {ttPreview.removed.map(x=>x.name).join(", ")}</div>}
+                </div>
+                <div style={{display:"flex",gap:8,marginTop:12}}>
+                  <button className="btn bx" onClick={()=>setTtPreview(null)}>ยกเลิก</button>
+                  <button className="btn bg" disabled={ttUpSaving} onClick={confirmTtUpload}>💾 {ttUpSaving?"กำลังบันทึก...":"ยืนยันใช้ตารางสอนนี้"}</button>
+                </div>
+              </div>
+            )}
+            {ttMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginTop:10}}>{ttMsg}</div>}
           </div>
-          <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
-            {ttRows.filter(r=>ttFilter==="all"||!r.tt).map(({t,auto,tt})=>(
-              <div key={t.id} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:tt?"#F9FAFB":"#FFFBEB",border:`1px solid ${tt?"transparent":"#FDE68A"}`,borderRadius:8,padding:"8px 12px"}}>
-                <span style={{flex:"1 1 220px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t.displayName}{t.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {groupLabel(t)}</span>}</span>
-                <select className="inp" style={{flex:"1 1 260px",width:"auto"}} value={ttMap[t.id]||""} onChange={e=>setTtMap(p=>({...p,[t.id]:e.target.value}))}>
-                  <option value="">{auto?`อัตโนมัติ: ${auto.code} ${auto.name}`:"- จับคู่อัตโนมัติไม่ได้ -"}</option>
-                  <option value="none">ไม่มีตารางสอน (ไม่ร่วมจุ่ม)</option>
-                  {TIMETABLE.map(x=><option key={x.code} value={x.code}>{x.code} {x.name}</option>)}
+
+          <div className="card">
+            <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>② จับคู่ผู้ใช้กับตารางสอน</h3>
+            <p style={{fontSize:13,color:"var(--TS)",marginBottom:12}}>
+              ระบบจับคู่จากชื่อ-นามสกุลอัตโนมัติ ถ้าจับคู่ไม่ได้หรือผิด ให้เลือกเองแล้วกดบันทึก ครูที่ไม่มีตารางสอนจะไม่อยู่ในกล่องจุ่ม
+            </p>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
+              <span style={{fontSize:13,fontWeight:700,color:ttUnmatched?"#B45309":"var(--G)"}}>{ttUnmatched?`⚠️ ยังจับคู่ไม่ได้ ${ttUnmatched} คน`:"✅ จับคู่ครบทุกคน"} จากครู {ttRows.length} คน</span>
+              <div style={{marginLeft:"auto",display:"flex",gap:6}}>
+                {[["unmatched","ยังไม่จับคู่"],["all","ทั้งหมด"]].map(([k,lb])=>(
+                  <button key={k} onClick={()=>setTtFilter(k)} style={{padding:"4px 12px",borderRadius:20,border:`1.5px solid ${ttFilter===k?"var(--P)":"var(--BD)"}`,background:ttFilter===k?"var(--P)":"#fff",color:ttFilter===k?"#fff":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"Sarabun,sans-serif"}}>{lb}</button>
+                ))}
+              </div>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+              {ttRows.filter(r=>ttFilter==="all"||!r.tt).map(({t,auto,tt:row})=>(
+                <div key={t.id} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:row?"#F9FAFB":"#FFFBEB",border:`1px solid ${row?"transparent":"#FDE68A"}`,borderRadius:8,padding:"8px 12px"}}>
+                  <span style={{flex:"1 1 220px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t.displayName}{t.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {groupLabel(t)}</span>}</span>
+                  <select className="inp" style={{flex:"1 1 260px",width:"auto"}} value={ttMap[t.id]||""} onChange={e=>setTtMap(p=>({...p,[t.id]:e.target.value}))}>
+                    <option value="">{auto?`อัตโนมัติ: ${auto.code} ${auto.name}`:"- จับคู่อัตโนมัติไม่ได้ -"}</option>
+                    <option value="none">ไม่มีตารางสอน (ไม่ร่วมจุ่ม)</option>
+                    {ttMap[t.id]&&ttMap[t.id]!=="none"&&!tt.list.some(x=>x.code===ttMap[t.id])&&<option value={ttMap[t.id]}>{ttMap[t.id]} (ไม่มีในตารางสอนปัจจุบัน)</option>}
+                    {tt.list.map(x=><option key={x.code} value={x.code}>{x.code} {x.name}</option>)}
+                  </select>
+                </div>
+              ))}
+              {ttFilter==="unmatched"&&!ttUnmatched&&<div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ไม่มีครูที่ต้องจับคู่เพิ่ม</div>}
+            </div>
+            <button onClick={saveTimetableMap} disabled={ttSaving} className="btn bp">💾 {ttSaving?"กำลังบันทึก...":"บันทึกการจับคู่ตารางสอน"}</button>
+          </div>
+
+          <div className="card">
+            <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>③ โยกคาบ / ยกเว้นรายวัน</h3>
+            <p style={{fontSize:13,color:"var(--TS)",marginBottom:12}}>ใช้เมื่อมีการโยกหรือสลับคาบเฉพาะวัน — มีผลเฉพาะวันที่เลือก วันอื่นยังใช้ตารางสอนปกติ · กดที่คาบเพื่อสลับ ว่าง ⇄ ไม่ว่าง (บันทึกทันที) กดซ้ำเพื่อยกเลิก</p>
+            <div className="g3" style={{marginBottom:12}}>
+              <div className="frow">
+                <label className="flbl">ครู</label>
+                <select className="inp" value={exUser} onChange={e=>setExUser(e.target.value)}>
+                  <option value="">- เลือกครู -</option>
+                  {supTeachers.map(t=><option key={t.id} value={t.id}>{t.displayName}</option>)}
                 </select>
               </div>
-            ))}
-            {ttFilter==="unmatched"&&!ttUnmatched&&<div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ไม่มีครูที่ต้องจับคู่เพิ่ม</div>}
+              <div className="frow">
+                <label className="flbl">วันที่</label>
+                <input className="inp" type="date" value={exDate} min={today()} onChange={e=>setExDate(e.target.value)}/>
+              </div>
+              <div className="frow">
+                <label className="flbl">หมายเหตุ (ไม่บังคับ)</label>
+                <input className="inp" value={exNote} onChange={e=>setExNote(e.target.value)} placeholder="เช่น สลับคาบกับครู..."/>
+              </div>
+            </div>
+            {exTeacher&&exDate&&(!isSchoolDay(exDate)
+              ? <div style={{fontSize:13,color:"#B45309",marginBottom:12}}>วันที่เลือกเป็นวันเสาร์–อาทิตย์</div>
+              : <>
+                {!timetableOf(exTeacher,tt)&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ ครูท่านนี้ไม่มีข้อมูลตารางสอน — คาบที่ไม่ได้ตั้งว่า "ว่าง" จะไม่อยู่ในกล่องจุ่ม</div>}
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(92px,1fr))",gap:8,marginBottom:14}}>
+                  {TIME_SLOTS.map((t,i)=>{
+                    const p=i+1, ex=exceptionAt(exTeacher,exDate,p,tt), busy=teachingAt(exTeacher,exDate,t,tt)!==false;
+                    return <button key={t} disabled={exBusy} onClick={()=>toggleException(p)}
+                      style={{padding:"9px 4px",borderRadius:9,border:`1.5px ${ex?"dashed":"solid"} ${ex?"#7C3AED":busy?"#FECACA":"#A7F3D0"}`,background:busy?"#FEF2F2":"#F0FDF4",cursor:exBusy?"wait":"pointer",fontFamily:"Sarabun,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
+                      <span style={{fontSize:13,fontWeight:700,color:"var(--T)"}}>คาบ {p}</span>
+                      <span style={{fontSize:11,fontWeight:700,color:busy?"#B91C1C":"#065F46"}}>{busy?"ไม่ว่าง":"ว่าง"}</span>
+                      {ex&&<span style={{fontSize:10,fontWeight:700,color:"#7C3AED"}}>🔁 โยก</span>}
+                    </button>;
+                  })}
+                </div>
+              </>)}
+            <h4 style={{fontWeight:700,fontSize:14,color:"var(--P)",marginBottom:8}}>รายการโยกที่จะมีผล ({upcomingExc.length})</h4>
+            {upcomingExc.length===0
+              ? <div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ยังไม่มีรายการโยก</div>
+              : <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                  {upcomingExc.map(e=>{
+                    const u=users.find(x=>x.id===e.userId);
+                    return (
+                      <div key={e.id} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:"#FAF5FF",border:"1px solid #E9D5FF",borderRadius:8,padding:"8px 12px",fontSize:13}}>
+                        <span style={{fontWeight:700,minWidth:96}}>{fmtDate(e.date)}</span>
+                        <span style={{fontWeight:700,color:"#6D28D9"}}>คาบ {e.period}</span>
+                        <span style={{flex:"1 1 160px",fontWeight:600}}>{u?.displayName||e.userName||"(ไม่พบผู้ใช้)"}</span>
+                        <span style={{fontSize:12,fontWeight:700,borderRadius:10,padding:"2px 10px",background:e.status==="busy"?"#FEE2E2":"#D1FAE5",color:e.status==="busy"?"#991B1B":"#065F46"}}>{e.status==="busy"?"ไม่ว่าง":"ว่าง"}</span>
+                        {e.note&&<span style={{fontSize:12,color:"var(--TS)"}}>{e.note}</span>}
+                        <button onClick={()=>removeException(e.id)} className="btn br" style={{padding:"5px 9px",fontSize:12,marginLeft:"auto"}} aria-label="ลบ">✕</button>
+                      </div>
+                    );
+                  })}
+                </div>}
+            {pastExcCount>0&&<button onClick={clearPastExc} className="btn bx" style={{marginTop:10,fontSize:12}}>🧹 ลบรายการที่ผ่านมาแล้ว ({pastExcCount})</button>}
           </div>
-          {ttMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{ttMsg}</div>}
-          <button onClick={saveTimetableMap} disabled={ttSaving} className="btn bp">💾 {ttSaving?"กำลังบันทึก...":"บันทึกการจับคู่ตารางสอน"}</button>
         </div>
       )}
       {tab==="terms"&&(
@@ -2732,14 +2921,18 @@ export default function App() {
   const [bookings,     setBookings    ] = useState([]);
   const [blockedDates, setBlockedDates] = useState([]);
   const [users,        setUsers       ] = useState([]);
+  const [ttDoc,        setTtDoc       ] = useState(null);
+  const [ttExc,        setTtExc       ] = useState([]);
 
   useEffect(()=>{
     (async()=>{
       try {
-        const [s,st,bd] = await Promise.all([fsGet("settings"),fsGet("structure"),fsGet("blockedDates")]);
+        const [s,st,bd,td,te] = await Promise.all([fsGet("settings"),fsGet("structure"),fsGet("blockedDates"),fsGet("timetable"),fsGet("timetableExceptions")]);
         if(s)  setSettings(s);
         if(st) setStructure(st);
         if(bd) setBlockedDates(bd);
+        if(td) setTtDoc(td);
+        if(Array.isArray(te)) setTtExc(te);
       } catch(e){ console.error(e); }
       setLoaded(true);
     })();
@@ -2775,6 +2968,9 @@ export default function App() {
   const saveSettings  = async (s)  => { setSettings(s); await fsSet("settings",s); };
   const saveStructure = async (st) => { setStructure(st); await fsSet("structure",st); };
   const saveBlocked   = async (bd) => { setBlockedDates(bd); await fsSet("blockedDates",bd); };
+  const saveTimetable = async (td) => { setTtDoc(td); await fsSet("timetable",td); };
+  const saveTtExc     = async (te) => { setTtExc(te); await fsSet("timetableExceptions",te); };
+  const tt = useMemo(()=>makeTT(ttDoc,settings.timetableMap,ttExc),[ttDoc,settings.timetableMap,ttExc]);
 
    const handleLogin = u => {
     setCurrentUser(u);
@@ -2885,12 +3081,12 @@ export default function App() {
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
-          {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} onSave={addBooking} onDelete={deleteBooking}/>}
+          {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
           {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={bookings} structure={structure} onSaveBooking={updateBooking}/>}
           {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
-          {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked}/>}
+          {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
           {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
