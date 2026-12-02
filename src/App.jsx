@@ -189,6 +189,15 @@ const calcAvgScore = (b,str) => {
   return {avgPct,avgPctExact,avgTotal,maxTotal:results[0].maxTotal,dims,count:results.length};
 };
 
+// "ม.3/7 (ห้อง 324)" → {cls:"ม.3/7", room:"324"}
+const splitClassRoom = s => { const m=(s||"").match(/^(.*?)\s*\((?:ห้อง\s*)?(.*)\)\s*$/); return m?{cls:m[1].trim(),room:m[2].trim()}:{cls:s||"",room:""}; };
+// "08:20 - 09:10\n(คาบที่ 1)" → {period:"คาบที่ 1", range:"08:20 - 09:10"}
+const splitTime = t => { const [range="",p=""]=(t||"").split("\n"); return {period:p.replace(/[()]/g,"").trim(), range:range.trim()}; };
+const committeeOf = b => [
+  {id:b.adminId,   name:b.adminName,   tag:"ผู้บริหาร"},
+  {id:b.teacher1Id,name:b.teacher1Name,tag:"กลุ่มสาระ"},
+  {id:b.teacher2Id,name:b.teacher2Name,tag:"จุ่ม"},
+].filter(e=>e.id).map(e=>({...e,submitted:!!b.evals?.[e.id]?.submitted}));
 const evalIds        = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(Boolean);
 const submittedCount = b => evalIds(b).filter(id=>b.evals?.[id]?.submitted).length;
 const isFullyEval    = b => { const ids=evalIds(b); return ids.length>0&&ids.every(id=>b.evals?.[id]?.submitted); };
@@ -1776,9 +1785,22 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
     if(!window.confirm(`ลบรายการนิเทศของ ${b.teacherName}\n${b.subject} · ${fmtDate(b.date)} ${b.time}${warn}\n\nการลบไม่สามารถกู้คืนได้ ยืนยันหรือไม่?`)) return;
     try{ await onDelete(b.id); }catch{ window.alert("ลบไม่สำเร็จ กรุณาลองใหม่"); }
   };
-  const visible = currentUser.role==="teacher"
-    ? bookings.filter(b=>b.teacherId===currentUser.id)
-    : bookings;
+  const isTeacherView = currentUser.role==="teacher";
+  const mineOrAll = isTeacherView ? bookings.filter(b=>b.teacherId===currentUser.id) : bookings;
+  // ตัวกรอง (ผู้บริหาร/ผู้ดูแลระบบ): กลุ่มสาระ · สถานะ · ค้นหา
+  const [groupF, setGroupF] = useState("");
+  const [statusF, setStatusF] = useState("");
+  const [q, setQ] = useState("");
+  const groupOfB = b => b.subjectGroup || users.find(u=>u.id===b.teacherId)?.subjectGroup || "ไม่ระบุกลุ่มสาระ";
+  const groupCounts = {};
+  mineOrAll.forEach(b=>{ const g=groupOfB(b); groupCounts[g]=(groupCounts[g]||0)+1; });
+  const groupList = [...SUBJECT_GROUPS.filter(g=>groupCounts[g]), ...Object.keys(groupCounts).filter(g=>!SUBJECT_GROUPS.includes(g))];
+  const qq = q.trim().toLowerCase();
+  const visible = isTeacherView ? mineOrAll : mineOrAll.filter(b=>
+    (!groupF||groupOfB(b)===groupF) &&
+    (!statusF||(statusF==="done"?isFullyEval(b):!isFullyEval(b))) &&
+    (!qq||[b.teacherName,b.subject,b.classRoom,b.adminName,b.teacher1Name,b.teacher2Name].some(x=>(x||"").toLowerCase().includes(qq)))
+  );
   const [sortConfig,setSortConfig]=useState({key:"date",direction:"asc"});
   const handleSort=(key)=>{
     setSortConfig(prev=>prev.key===key?{key,direction:prev.direction==="asc"?"desc":"asc"}:{key,direction:"asc"});
@@ -1999,17 +2021,39 @@ ${!isTeacher ? `
 
   return(
     <div>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16,flexWrap:"wrap",gap:10}}>
-        <PageHeader icon="📊" title={currentUser.role==="teacher"?"ผลการนิเทศของฉัน":"สรุปผลการนิเทศทั้งหมด"} subtitle={`${term?termLabel(term)+" · ":""}ทั้งหมด ${sorted.length} รายการ | ประเมินครบ ${sorted.filter(isFullyEval).length} รายการ`} right={termPicker}/>
-        {sorted.length>0&&<button onClick={exportExcel} className="btn bg" style={{padding:"9px 18px",fontSize:13,whiteSpace:"nowrap"}}>📥 ส่งออก Excel</button>}
-      </div>
+      <PageHeader icon="📊" title={isTeacherView?"ผลการนิเทศของฉัน":"สรุปผลการนิเทศทั้งหมด"} subtitle={`${term?termLabel(term)+" · ":""}ทั้งหมด ${mineOrAll.length} รายการ | ประเมินครบ ${mineOrAll.filter(isFullyEval).length} รายการ`}
+        right={<div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          {termPicker}
+          {sorted.length>0&&<button onClick={exportExcel} className="btn" title={(groupF||statusF||q)?"ส่งออกเฉพาะรายการที่กรองอยู่":"ส่งออกทั้งหมด"}
+            style={{padding:"8px 14px",fontSize:13,background:"#fff",color:"#1E3A8A",boxShadow:"0 4px 12px -4px rgba(2,6,23,.35)"}}>📥 ส่งออก Excel{(groupF||statusF||q)?` (${sorted.length})`:""}</button>}
+        </div>}/>
+      {!isTeacherView&&(
+        <div className="card" style={{padding:"14px 16px",marginBottom:14}}>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
+            {[["",`ทุกกลุ่มสาระ (${mineOrAll.length})`],...groupList.map(g=>[g,`${g} (${groupCounts[g]})`])].map(([g,lb])=>{
+              const on=groupF===g;
+              return <button key={g||"all"} onClick={()=>setGroupF(g)} style={{padding:"5px 12px",borderRadius:99,border:`1.5px solid ${on?"#2563EB":"var(--BD)"}`,background:on?"var(--grad)":"#fff",color:on?"#fff":"#334155",fontSize:12.5,fontWeight:on?700:500,cursor:"pointer",whiteSpace:"nowrap"}}>{lb}</button>;
+            })}
+          </div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+            <input className="inp" value={q} onChange={e=>setQ(e.target.value)} placeholder="🔍 ค้นหาชื่อครู วิชา ห้อง หรือกรรมการ" style={{flex:"1 1 240px",width:"auto"}}/>
+            <select className="inp" value={statusF} onChange={e=>setStatusF(e.target.value)} style={{flex:"0 1 190px",width:"auto"}}>
+              <option value="">ทุกสถานะ</option>
+              <option value="done">✅ ประเมินครบแล้ว</option>
+              <option value="pending">⏳ ยังประเมินไม่ครบ</option>
+            </select>
+            {(groupF||statusF||q)&&<button className="btn bx" onClick={()=>{setGroupF("");setStatusF("");setQ("");}} style={{padding:"8px 14px",fontSize:12.5}}>ล้างตัวกรอง</button>}
+            <span style={{fontSize:12.5,color:"var(--TS)",marginLeft:"auto"}}>แสดง {sorted.length} จาก {mineOrAll.length} รายการ</span>
+          </div>
+        </div>
+      )}
       <div className="card" style={{padding:0,overflow:"hidden"}}>
         <div className="scroll-fade" style={{overflowX:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
-            <thead><tr style={{background:"var(--P)",color:"#fff"}}>
+            <thead><tr style={{background:"var(--grad)",color:"#fff"}}>
               {(currentUser.role==="teacher"
                 ? [["#",null],["วิชา","subject"],["ชั้น","classRoom"],["วันที่","date"],["เวลา","time"],["สถานะ","status"],["",null]]
-                : [["#",null],["ชื่อ-สกุล","teacherName"],["วิชา","subject"],["ชั้น","classRoom"],["วันที่","date"],["เวลา","time"],["สถานะ","status"],["คะแนน","score"],["",null]]
+                : [["#",null],["ชื่อ-สกุล","teacherName"],["วิชา","subject"],["ชั้น / ห้อง","classRoom"],["วันที่","date"],["คาบ","time"],["กรรมการ / สถานะ","status"],["คะแนน","score"],["",null]]
               ).map(([h,key],i)=>(
                 <th key={i} onClick={()=>key&&handleSort(key)} style={{padding:"10px",textAlign:"left",whiteSpace:"nowrap",fontWeight:700,cursor:key?"pointer":"default",userSelect:"none"}}>
                   {h}{key&&(sortConfig.key===key?(sortConfig.direction==="asc"?" ▲":" ▼"):<span style={{opacity:.35}}> ⇕</span>)}
@@ -2018,27 +2062,49 @@ ${!isTeacher ? `
             </tr></thead>
             <tbody>
               {sorted.map((b,idx)=>{const sc=calcAvgScore(b,structure);return(
-                <tr key={b.id} style={{background:idx%2?"#F9FAFB":"var(--W)",borderBottom:"1px solid var(--BD)"}}>
-                  <td style={{padding:"9px 10px"}}>{idx+1}</td>
-                  {currentUser.role!=="teacher"&&<td style={{padding:"9px 10px",fontWeight:600,whiteSpace:"nowrap"}}>{b.teacherName}</td>}
-                  <td style={{padding:"9px 10px"}}>{b.subject}</td>
-                  <td style={{padding:"9px 10px"}}>{b.classRoom}</td>
-                  <td style={{padding:"9px 10px",whiteSpace:"nowrap"}}>{fmtDate(b.date)}</td>
-                  <td style={{padding:"9px 10px"}}>{b.time}</td>
-                  <td style={{padding:"9px 10px"}}>
-  {isFullyEval(b)?<span className="badge-d">✅ ครบ</span>:<span className="badge-part">⏳ {submittedCount(b)}/{evalIds(b).length}</span>}
-  {!isFullyEval(b)&&currentUser.role!=="teacher"&&pendingEvaluatorNames(b).length>0&&
-    <div style={{fontSize:11,color:"#B45309",marginTop:3}}>รอ: {pendingEvaluatorNames(b).join(", ")}</div>}
-</td>
-                  {currentUser.role!=="teacher"&&<td style={{padding:"9px 10px"}}>{sc?<span style={{fontWeight:700,color:gradeOf(sc.avgPct).color}}>{sc.avgTotal}/{sc.maxTotal} ({sc.avgPct}%)</span>:<span style={{color:"#D1D5DB"}}>—</span>}</td>}
-                  <td style={{padding:"9px 10px",display:"flex",gap:6,flexWrap:"wrap"}}>
+                <tr key={b.id} className="tbl-row" style={{background:idx%2?"#F8FAFC":"var(--W)",borderBottom:"1px solid var(--BD)",verticalAlign:"top"}}>
+                  <td style={{padding:"12px 10px",color:"var(--TS)"}}>{idx+1}</td>
+                  {!isTeacherView&&<td style={{padding:"12px 10px"}}>
+                    <div style={{fontWeight:700,whiteSpace:"nowrap"}}>{b.teacherName}</div>
+                    <div style={{fontSize:11,color:"var(--TS)",whiteSpace:"nowrap",marginTop:2}}>📚 {groupOfB(b)}</div>
+                  </td>}
+                  <td style={{padding:"12px 10px",minWidth:120}}>{b.subject}</td>
+                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const c=splitClassRoom(b.classRoom);return(<>
+                    <div style={{fontWeight:700}}>{c.cls}</div>
+                    {c.room&&<div style={{fontSize:11.5,color:"var(--TS)",marginTop:2}}>📍 ห้อง {c.room}</div>}
+                  </>);})()}</td>
+                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{fmtDate(b.date)}</td>
+                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const t=splitTime(b.time);return(<>
+                    <div style={{fontWeight:700}}>{t.period||t.range}</div>
+                    {t.period&&<div style={{fontSize:11.5,color:"var(--TS)",marginTop:2}}>{t.range}</div>}
+                  </>);})()}</td>
+                  <td style={{padding:"12px 10px"}}>
+                    {isFullyEval(b)?<span className="badge-d">✅ ครบ</span>:<span className="badge-part">⏳ {submittedCount(b)}/{evalIds(b).length}</span>}
+                    {!isTeacherView&&(
+                      <div style={{display:"flex",flexDirection:"column",gap:4,marginTop:7}}>
+                        {committeeOf(b).map(e=>(
+                          <div key={e.id} style={{display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap",fontSize:12.5}}>
+                            <span style={{width:16,textAlign:"center"}}>{e.submitted?"✅":"⏳"}</span>
+                            <span style={{fontWeight:600,color:e.submitted?"#065F46":"#92400E"}}>{e.name}</span>
+                            <span style={{fontSize:10.5,fontWeight:700,color:"#475569",background:"#F1F5F9",borderRadius:99,padding:"0 7px"}}>{e.tag}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  {!isTeacherView&&<td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{sc?<>
+                    <div style={{fontWeight:800,fontSize:15,color:gradeOf(sc.avgPct).color}}>{sc.avgPct}%</div>
+                    <div style={{fontSize:11.5,color:"var(--TS)"}}>{sc.avgTotal}/{sc.maxTotal} · {gradeOf(sc.avgPct).label}</div>
+                  </>:<span style={{color:"#CBD5E1"}}>—</span>}</td>}
+                  <td style={{padding:"12px 10px"}}><div style={{display:"flex",flexDirection:"column",gap:6,alignItems:"stretch",minWidth:104}}>
                     {isFullyEval(b)&&<button onClick={()=>printReport(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}}>🖨️ พิมพ์</button>}
                     {isFullyEval(b)&&<button onClick={()=>setDetail(b)} className="btn bx" style={{padding:"5px 10px",fontSize:11}}>ดู</button>}
                     {canManage&&<button onClick={()=>setEditing(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}} title="เปลี่ยนกรรมการ">✏️ กรรมการ</button>}
                     {canManage&&<button onClick={()=>removeBooking(b)} className="btn br" style={{padding:"5px 10px",fontSize:11}} title="ลบรายการ">🗑️ ลบ</button>}
-                  </td>
+                  </div></td>
                 </tr>
               );})}
+              {sorted.length===0&&<tr><td colSpan={9} style={{padding:"28px 10px",textAlign:"center",color:"var(--TS)"}}>ไม่พบรายการตามตัวกรอง</td></tr>}
             </tbody>
           </table>
         </div>
