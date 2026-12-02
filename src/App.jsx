@@ -212,11 +212,11 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 @keyframes lidPop{0%{transform:translateY(0) rotate(0)}100%{transform:translate(70px,-130px) rotate(38deg);opacity:0}}
 @keyframes boxSink{0%{transform:scale(1.1)}100%{transform:scale(.85) translateY(20px);opacity:0}}
 @keyframes cardReveal{0%{transform:translateY(50px) scale(.4) rotateY(180deg);opacity:0}60%{transform:translateY(-12px) scale(1.08) rotateY(0);opacity:1}100%{transform:none;opacity:1}}
-@keyframes raysSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@keyframes raysSpin{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
 @keyframes confettiFall{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
 @keyframes sparkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1.15)}}
 .draw-stage{position:relative;height:250px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:14px;background:radial-gradient(circle at 50% 60%,#FDF4FF 0%,#F5F3FF 45%,#EEF2FF 100%);}
-.draw-rays{position:absolute;left:50%;top:50%;width:520px;height:520px;background:repeating-conic-gradient(rgba(245,158,11,.18) 0deg 10deg,transparent 10deg 20deg);border-radius:50%;animation:raysSpin 14s linear infinite;pointer-events:none;}
+.draw-rays{position:absolute;left:50%;top:50%;width:520px;height:520px;background:repeating-conic-gradient(rgba(245,158,11,.18) 0deg 10deg,transparent 10deg 20deg);border-radius:50%;transform:translate(-50%,-50%);animation:raysSpin 14s linear infinite;pointer-events:none;-webkit-mask-image:radial-gradient(circle,#000 20%,transparent 65%);mask-image:radial-gradient(circle,#000 20%,transparent 65%);}
 .mbox{position:relative;width:130px;height:130px;cursor:pointer;}
 .mbox-body{position:absolute;bottom:0;left:8px;right:8px;height:92px;border-radius:10px;background:linear-gradient(135deg,#A855F7,#7C3AED 55%,#5B21B6);box-shadow:0 12px 26px rgba(91,33,182,.35),inset 0 -6px 0 rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;color:#fff;font-size:40px;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,.2);}
 .mbox-lid{position:absolute;top:14px;left:0;right:0;height:30px;border-radius:8px;background:linear-gradient(135deg,#C084FC,#9333EA);box-shadow:0 4px 10px rgba(91,33,182,.3);z-index:2;}
