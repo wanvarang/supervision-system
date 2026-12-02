@@ -70,6 +70,31 @@ const SUBJECT_GROUPS = [
 // ── multi-role helpers ──
 const getRoles       = (u) => { if(!u) return []; if(Array.isArray(u.roles)&&u.roles.length) return u.roles; if(u.role) return [u.role]; return []; };
 const hasRole        = (u,r) => getRoles(u).includes(r);
+
+// ── ผู้บริหารประจำกลุ่มสาระ (กรรมการท่านที่ 1 ถูกล็อกตามกลุ่มสาระของครูผู้จอง) ──
+// ค่าเริ่มต้น: จับคู่จากชื่อ/นามสกุลผู้บริหาร — ปรับได้ใน ตั้งค่า > ผู้บริหารประจำกลุ่ม
+const DEFAULT_GROUP_SUPERVISOR_KEYS = {
+  "คณิตศาสตร์":["ธเนศ","น้อยดี"], "แนะแนว":["ธเนศ","น้อยดี"],
+  "สังคมศึกษา ศาสนา และวัฒนธรรม":["สิทธิริทธ์","วรชื่น"], "สุขศึกษาและพลศึกษา":["สิทธิริทธ์","วรชื่น"], "ศิลปะ":["สิทธิริทธ์","วรชื่น"],
+  "ภาษาไทย":["สิทธิชัย","อริยทรัพย์"], "ภาษาต่างประเทศ":["สิทธิชัย","อริยทรัพย์"],
+  "วิทยาศาสตร์และเทคโนโลยี":["อารักษ์","แตงน้อย"], "การงานอาชีพ":["อารักษ์","แตงน้อย"],
+};
+const defaultGroupSupervisor = (group,admins) => {
+  const keys = DEFAULT_GROUP_SUPERVISOR_KEYS[group]; if(!keys) return null;
+  return admins.find(a=>keys.some(k=>(a.displayName||"").includes(k)))||null;
+};
+const groupSupervisor = (group,admins,settings) => {
+  const id = settings?.groupSupervisors?.[group];
+  return (id&&admins.find(a=>a.id===id)) || defaultGroupSupervisor(group,admins);
+};
+// ครูรายบุคคลที่กำหนดผู้บริหารเฉพาะ (เช่น ครูเทคโนโลยี) มีลำดับสูงกว่ากลุ่มสาระ
+const lockedSupervisorFor = (teacher,admins,settings) => {
+  if(!teacher) return null;
+  const oid = settings?.teacherSupervisors?.[teacher.id];
+  const o = oid&&admins.find(a=>a.id===oid);
+  if(o) return o;
+  return teacher.subjectGroup ? groupSupervisor(teacher.subjectGroup,admins,settings) : null;
+};
 const getPrimaryRole = (u) => { const rs=getRoles(u); return ["sysadmin","admin","teacher"].find(r=>rs.includes(r))||rs[0]||"teacher"; };
 const getRoleLabel   = (u) => getRoles(u).map(r=>ROLES[r]||r).join(" / ");
 const DEF_SETTINGS   = { schoolName:"โรงเรียนบ้านหมี่วิทยา", logo:null, domain:DEFAULT_DOMAIN };
@@ -1285,13 +1310,13 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled}){
   );
 }
 
-function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
+function BookingPage({currentUser,users,bookings,blockedDates,settings,onSave,onDelete}){
   const [step,setStep]=useState(1);
   const [subject,setSubject]=useState("");
   const [grade, setGrade] = useState("");
   const [roomNum, setRoomNum] = useState("");
   const [physRoom, setPhysRoom] = useState("");
-  const [adminId,setAdminId]=useState("");
+  const [adminPick,setAdminId]=useState("");
   const drawKey=`sv_draw_${currentUser.id}`;
   const [t1Id,setT1Id]=useState("");
   const [t2Stored,setT2IdRaw]=useState(()=>{ try{ return localStorage.getItem(drawKey)||""; }catch{ return ""; } });
@@ -1307,6 +1332,9 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
   const admins=users.filter(u=>u.role==="admin"&&u.approved);
   const teachers=users.filter(u=>u.role==="teacher"&&u.id!==currentUser.id&&u.approved);
   const myGroup=currentUser.subjectGroup||"";
+  // กรรมการท่านที่ 1: ผู้บริหารถูกล็อกตามกลุ่มสาระ (ถ้ายังไม่ได้กำหนด ให้เลือกเอง)
+  const lockedAdmin=lockedSupervisorFor(currentUser,admins,settings);
+  const adminId=lockedAdmin?.id||adminPick;
   const drawnTeacher=teachers.find(t=>t.id===t2Stored)||null;
   const t2Id=drawnTeacher?.id||"";
   // กรรมการท่านที่ 2: ครูในกลุ่มสาระเดียวกัน
@@ -1421,8 +1449,20 @@ function BookingPage({currentUser,users,bookings,blockedDates,onSave,onDelete}){
       {step===2&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคณะกรรมการ</h3>
         <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>① ผู้บริหาร ② ครูในกลุ่มสาระเดียวกัน ③ จุ่มสุ่มครูต่างกลุ่มสาระ</p>
-        <PersonPicker icon="👔" title="ผู้บริหารที่นิเทศ" max={1} showGroupFilter={false}
-          people={admins} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
+        {lockedAdmin ? (
+          <div style={{background:"#F8FAFF",border:"1px solid var(--BD)",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:10,flexWrap:"wrap"}}>
+              <span style={{fontWeight:700,fontSize:14,color:"var(--T)"}}>👔 ผู้บริหารที่นิเทศ</span>
+              <span style={{fontSize:11.5,fontWeight:700,color:"var(--G)"}}>เลือกแล้ว 1/1</span>
+            </div>
+            <span style={{display:"inline-flex",alignItems:"center",gap:6,background:"var(--P)",color:"#fff",padding:"6px 14px",borderRadius:20,fontSize:13,fontWeight:700}}>🔒 {lockedAdmin.displayName}</span>
+            <div style={{fontSize:12,color:"var(--TS)",marginTop:8}}>กำหนดโดยระบบตามกลุ่มสาระ{myGroup?` ${myGroup}`:""}</div>
+          </div>
+        ) : (<>
+          <div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ ยังไม่ได้กำหนดผู้บริหารประจำกลุ่มสาระของคุณ — กรุณาเลือกเอง หรือแจ้งผู้ดูแลระบบ</div>
+          <PersonPicker icon="👔" title="ผู้บริหารที่นิเทศ" max={1} showGroupFilter={false}
+            people={admins} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
+        </>)}
         {!myGroup&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ บัญชีของคุณยังไม่ได้ระบุกลุ่มสาระ — แสดงครูทั้งหมด (แจ้งผู้ดูแลระบบเพื่อระบุกลุ่มสาระ)</div>}
         <PersonPicker icon="👩‍🏫" title={`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`} max={1} showGroupFilter={false}
           people={sameGroupTeachers} selectedIds={t1Id?[t1Id]:[]} onChange={ids=>setT1Id(ids[0]||"")}/>
@@ -1928,7 +1968,7 @@ ${!isTeacher ? `
   );
 }
 
-function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStructure,onSaveBlocked}){
+function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,onSaveStructure,onSaveBlocked}){
   const [tab, setTab] = useState("general");
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
@@ -1943,6 +1983,21 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
   const [blocked, setBlocked] = useState([...blockedDates]);
   const [bdSaving, setBdSaving] = useState(false);
 
+  const supAdmins = users.filter(u=>hasRole(u,"admin")&&u.approved);
+  const supTeachers = users.filter(u=>hasRole(u,"teacher")&&u.approved).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
+  const [groupSup, setGroupSup] = useState(()=>Object.fromEntries(SUBJECT_GROUPS.map(g=>[g,settings.groupSupervisors?.[g]||""])));
+  const [teacherSup, setTeacherSup] = useState(()=>({...(settings.teacherSupervisors||{})}));
+  const [supPickTeacher, setSupPickTeacher] = useState("");
+  const [supSaving, setSupSaving] = useState(false);
+  const [supMsg, setSupMsg] = useState("");
+  const saveSupervisors = async () => {
+    setSupSaving(true);
+    const gs = Object.fromEntries(SUBJECT_GROUPS.map(g=>{ const id=groupSup[g]||defaultGroupSupervisor(g,supAdmins)?.id||""; return [g,id]; }).filter(([,id])=>id));
+    const ts = Object.fromEntries(Object.entries(teacherSup).filter(([,id])=>id));
+    await onSaveSettings({...settings,groupSupervisors:gs,teacherSupervisors:ts});
+    setSupMsg("✅ บันทึกผู้บริหารประจำกลุ่มสาระเรียบร้อยแล้ว"); setTimeout(()=>setSupMsg(""),3000);
+    setSupSaving(false);
+  };
   const [termList, setTermList] = useState(()=>sortTerms(settings.terms).map(t=>({...t})));
   const [termSaving, setTermSaving] = useState(false);
   const [termMsg, setTermMsg] = useState(null);
@@ -1994,7 +2049,7 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div style={{display:"flex",gap:0,borderBottom:"2px solid var(--BD)",marginBottom:20}}>
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -2007,6 +2062,56 @@ function SettingsPage({settings,structure,blockedDates,onSaveSettings,onSaveStru
           {sLogo&&<div style={{marginBottom:14}}><img src={sLogo} style={{width:80,height:80,borderRadius:12,objectFit:"cover",border:"2px solid var(--BD)"}} onError={e=>{e.target.style.display="none";}}/></div>}
           {msg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{msg}</div>}
           <button onClick={saveGeneral} disabled={saving} className="btn bp">💾 {saving?"กำลังบันทึก...":"บันทึกการตั้งค่า"}</button>
+        </div>
+      )}
+      {tab==="supervisors"&&(
+        <div className="card" style={{maxWidth:760}}>
+          <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ผู้บริหารประจำกลุ่มสาระ</h3>
+          <p style={{fontSize:13,color:"var(--TS)",marginBottom:16}}>กรรมการท่านที่ 1 (ผู้บริหาร) จะถูกล็อกอัตโนมัติตามกลุ่มสาระของครูผู้จอง ครูจะเปลี่ยนเองไม่ได้</p>
+          <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:22}}>
+            {SUBJECT_GROUPS.map(g=>{
+              const def=defaultGroupSupervisor(g,supAdmins);
+              return (
+                <div key={g} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:"#F9FAFB",borderRadius:8,padding:"8px 12px"}}>
+                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>📚 {g}</span>
+                  <select className="inp" style={{flex:"1 1 220px",width:"auto"}} value={groupSup[g]||def?.id||""} onChange={e=>setGroupSup(p=>({...p,[g]:e.target.value}))}>
+                    <option value="">- ไม่กำหนด (ครูเลือกเอง) -</option>
+                    {supAdmins.map(a=><option key={a.id} value={a.id}>{a.displayName}</option>)}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+          <h4 style={{fontWeight:700,color:"var(--P)",fontSize:14,marginBottom:4}}>กำหนดรายบุคคล (มีผลก่อนกลุ่มสาระ)</h4>
+          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>เช่น ครูเทคโนโลยี ที่อยู่กลุ่มวิทยาศาสตร์และเทคโนโลยี แต่ให้ผู้บริหารอีกท่านนิเทศ</p>
+          <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10}}>
+            {Object.keys(teacherSup).length===0&&<div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ยังไม่มีครูที่กำหนดรายบุคคล</div>}
+            {Object.entries(teacherSup).map(([tid,aid])=>{
+              const t=supTeachers.find(x=>x.id===tid);
+              return (
+                <div key={tid} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:8,padding:"8px 12px"}}>
+                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t?.displayName||"(ไม่พบผู้ใช้)"}{t?.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {t.subjectGroup}</span>}</span>
+                  <select className="inp" style={{flex:"1 1 200px",width:"auto"}} value={aid} onChange={e=>setTeacherSup(p=>({...p,[tid]:e.target.value}))}>
+                    {supAdmins.map(a=><option key={a.id} value={a.id}>{a.displayName}</option>)}
+                  </select>
+                  <button onClick={()=>setTeacherSup(p=>{const n={...p};delete n[tid];return n;})} className="btn br" style={{padding:"7px 10px",fontSize:12}} aria-label="ลบ">✕</button>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{display:"flex",gap:8,marginBottom:16,flexWrap:"wrap"}}>
+            <select className="inp" style={{flex:"1 1 260px",width:"auto"}} value={supPickTeacher} onChange={e=>setSupPickTeacher(e.target.value)}>
+              <option value="">- เลือกครูเพื่อกำหนดรายบุคคล -</option>
+              {supTeachers.filter(t=>!teacherSup[t.id]).map(t=><option key={t.id} value={t.id}>{t.displayName}{t.subjectGroup?` (${t.subjectGroup})`:""}</option>)}
+            </select>
+            <button className="btn bx" disabled={!supPickTeacher||!supAdmins.length} onClick={()=>{
+              const t=supTeachers.find(x=>x.id===supPickTeacher);
+              const init=(t&&groupSupervisor(t.subjectGroup,supAdmins,{groupSupervisors:groupSup}))||supAdmins[0];
+              setTeacherSup(p=>({...p,[supPickTeacher]:init?.id||""})); setSupPickTeacher("");
+            }}>➕ เพิ่ม</button>
+          </div>
+          {supMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{supMsg}</div>}
+          <button onClick={saveSupervisors} disabled={supSaving} className="btn bp">💾 {supSaving?"กำลังบันทึก...":"บันทึกผู้บริหารประจำกลุ่ม"}</button>
         </div>
       )}
       {tab==="terms"&&(
@@ -2625,12 +2730,12 @@ export default function App() {
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&(<div key={page} className="page-fade">
           {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
-          {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} onSave={addBooking} onDelete={deleteBooking}/>}
+          {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} onSave={addBooking} onDelete={deleteBooking}/>}
           {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
           {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={bookings} structure={structure} onSaveBooking={updateBooking}/>}
           {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users}/>}
-          {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked}/>}
+          {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked}/>}
           {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
