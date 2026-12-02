@@ -1005,11 +1005,13 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
   const [improveComments, setImproveComments] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [viewAs, setViewAs] = useState(currentUser.id); // กรรมการที่กำลังดูผล (ผู้ดูแลระบบดูผลของกรรมการคนอื่นได้ แต่กรอกแทนไม่ได้)
 
-  const mine = bks => hasRole(currentUser,"sysadmin")
-    ? bks
-    : bks.filter(b=>b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id);
+  // รายการที่ผู้ใช้เป็นกรรมการเอง — ผู้ดูแลระบบไม่ต้องประเมิน (ยกเว้นถูกตั้งเป็นกรรมการ) แต่ดูผลได้ทุกรายการ
+  const isSys = hasRole(currentUser,"sysadmin");
+  const mine = bks => bks.filter(b=>b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id);
   const myQueue = mine(bookings);
+  const overview = isSys ? bookings.filter(b=>!myQueue.includes(b)).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time)) : [];
 
   const pending = [...myQueue].filter(b=>!b.evals?.[currentUser.id]?.submitted);
   const done    = [...myQueue].filter(b=> b.evals?.[currentUser.id]?.submitted).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time));
@@ -1018,8 +1020,9 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
   const otherPendingTerms = [...new Set(otherPending.map(b=>termOfDate(b.date,terms)?.id).filter(Boolean))].map(id=>terms.find(t=>t.id===id));
   const termTag = b => { if(term) return null; const t=termOfDate(b.date,terms); return t?`ภาคเรียนที่ ${t.term}/${t.year}`:"ไม่อยู่ในภาคเรียนใด"; };
 
-  const openEval = (b) => {
-    const existingEval = b.evals?.[currentUser.id];
+  const openEval = (b, evaluatorId=currentUser.id) => {
+    setViewAs(evaluatorId);
+    const existingEval = b.evals?.[evaluatorId];
     if(existingEval?.submitted){
       setScores(existingEval.scores||{});
       setStrengthComments(existingEval.strengthComments||"");
@@ -1068,9 +1071,11 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
   };
 
    if(selected){
-    const already = selected.evals?.[currentUser.id]?.submitted;
-    const notYetDue = !already && selected.date>today();
-    const locked = already||notYetDue;
+    const viewingOther = viewAs!==currentUser.id;
+    const already = selected.evals?.[viewAs]?.submitted;
+    const notYetDue = !viewingOther && !already && selected.date>today();
+    const locked = viewingOther||already||notYetDue;
+    const viewName = evalStatusList(selected).find(e=>e.id===viewAs)?.name||selected.evals?.[viewAs]?.evaluatorName||"";
     const tot = calcTotal();
     const g = gradeOf(tot.pct);
     return(
@@ -1078,7 +1083,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
         <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
           <button onClick={()=>setSelected(null)} className="btn bo" style={{padding:"8px 14px"}}>← กลับ</button>
           <div>
-            <h2 style={{fontWeight:800,fontSize:18,color:"var(--P)"}}>📝 แบบประเมินการนิเทศ</h2>
+            <h2 style={{fontWeight:800,fontSize:18,color:"var(--P)"}}>{viewingOther?`🔍 ผลการประเมินโดย ${viewName}`:"📝 แบบประเมินการนิเทศ"}</h2>
             <p style={{color:"var(--TS)",fontSize:13}}>{selected.teacherName} — {selected.subject} ({selected.classRoom}) — {fmtDate(selected.date)} {selected.time}</p>
           </div>
         </div>
@@ -1138,7 +1143,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
                 {!locked&&<button onClick={submitEval} disabled={saving} className="btn bg" style={{width:"100%",padding:"13px",fontSize:15}}>
           {saving?"กำลังบันทึก...":"💾 ยืนยันส่งผลการประเมิน"}
         </button>}
-        {already&&<div style={{textAlign:"center",padding:12,color:"#065F46",fontWeight:700,fontSize:14,background:"#D1FAE5",borderRadius:8}}>✅ ส่งผลการประเมินแล้ว (ไม่สามารถแก้ไขได้)</div>}
+        {already&&<div style={{textAlign:"center",padding:12,color:"#065F46",fontWeight:700,fontSize:14,background:"#D1FAE5",borderRadius:8}}>✅ {viewingOther?`${viewName} ส่งผลการประเมินแล้ว`:"ส่งผลการประเมินแล้ว (ไม่สามารถแก้ไขได้)"}</div>}
         {notYetDue&&<div style={{textAlign:"center",padding:12,color:"#92400E",fontWeight:700,fontSize:14,background:"#FEF3C7",borderRadius:8}}>⏳ ยังไม่ถึงวันนิเทศ ไม่สามารถกรอกแบบประเมินได้</div>}
       </div>
     );
@@ -1146,7 +1151,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
 
   return(
     <div>
-      <PageHeader icon="📝" title="แบบประเมินการนิเทศ" subtitle={`${term?termLabel(term):"ทุกภาคเรียน"} · รอประเมิน ${pending.length} · ประเมินแล้ว ${done.length}`} right={termPicker}/>
+      <PageHeader icon="📝" title="แบบประเมินการนิเทศ" subtitle={`${term?termLabel(term):"ทุกภาคเรียน"} · ${isSys&&!myQueue.length?`ทั้งหมด ${overview.length} รายการ · ประเมินครบ ${overview.filter(isFullyEval).length}`:`รอประเมิน ${pending.length} · ประเมินแล้ว ${done.length}`}`} right={termPicker}/>
       {otherPending.length>0&&(
         <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"10px 14px",borderRadius:9,marginBottom:16,fontSize:13,background:"#FEF3C7",color:"#92400E",border:"1px solid #FDE68A"}}>
           <span style={{fontWeight:600}}>⚠️ มีรายการค้างประเมินในภาคเรียนอื่น {otherPending.length} รายการ</span>
@@ -1196,7 +1201,39 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
           </div>
         </div>
       )}
-      {pending.length===0&&done.length===0&&(
+      {overview.length>0&&(
+        <div style={{marginTop:(pending.length||done.length)?24:0}}>
+          <h3 style={{fontWeight:700,color:"var(--P)",marginBottom:4,fontSize:15}}>🔍 ผลการประเมินทั้งหมด ({overview.length})</h3>
+          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>ผู้ดูแลระบบดูผลได้อย่างเดียว — กดชื่อกรรมการที่ส่งผลแล้วเพื่อดูคะแนนและข้อเสนอแนะ</p>
+          <div style={{display:"flex",flexDirection:"column",gap:6}}>
+            {overview.map(b=>{
+              const avg=calcAvgScore(b,structure), list=evalStatusList(b), full=isFullyEval(b);
+              return(
+                <div key={b.id} className="card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"12px 16px",borderLeft:`4px solid ${full?"#16A34A":"#F59E0B"}`}}>
+                  <div style={{flex:"1 1 260px"}}>
+                    <div style={{fontWeight:700,fontSize:14}}>{b.teacherName} — {b.subject}</div>
+                    <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.classRoom} · {fmtDate(b.date)} {b.time}{termTag(b)&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:10,padding:"1px 8px"}}>📆 {termTag(b)}</span>}</div>
+                    <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
+                      {list.map(e=>(
+                        <button key={e.id} disabled={!e.submitted} onClick={()=>openEval(b,e.id)}
+                          style={{fontSize:11.5,fontWeight:700,borderRadius:12,padding:"3px 10px",fontFamily:"Sarabun,sans-serif",border:"none",cursor:e.submitted?"pointer":"default",background:e.submitted?"#D1FAE5":"#F3F4F6",color:e.submitted?"#065F46":"#6B7280"}}>
+                          {e.submitted?"✅":"⏳"} {e.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{textAlign:"right"}}>
+                    {avg
+                      ? <><div style={{fontWeight:800,fontSize:16,color:gradeOf(avg.avgPct).color}}>{avg.avgPct}%</div><div style={{fontSize:11,color:"var(--TS)"}}>เฉลี่ยจาก {avg.count}/{list.length} ท่าน</div></>
+                      : <span style={{fontSize:12,color:"var(--TS)"}}>ยังไม่มีผล</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {pending.length===0&&done.length===0&&overview.length===0&&(
         <div className="card" style={{textAlign:"center",padding:40,color:"#D1D5DB"}}>
           <div style={{fontSize:40,marginBottom:10}}>📋</div>
           <div>ไม่มีแบบประเมินใน{term?termLabel(term):"ระบบ"}</div>
@@ -3018,7 +3055,7 @@ export default function App() {
   const termPicker = <TermPicker terms={terms} value={activeTerm?activeTerm.id:""} onChange={setTermSel}/>;
   const pendingCount=currentUser?termBookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
-    (hasRole(currentUser,"sysadmin")||b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
+    (b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
   ).length:0;
 
   if(!loaded) return(
