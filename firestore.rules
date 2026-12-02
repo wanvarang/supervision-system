@@ -1,0 +1,82 @@
+rules_version = '2';
+
+// Firestore Security Rules — ระบบนิเทศการสอน
+// วิธีใช้: Firebase Console → Firestore Database → Rules → วางทั้งไฟล์นี้ → Publish
+//
+// ข้อจำกัด: ระบบยังไม่ใช้ Firebase Authentication จึงแยกไม่ได้ว่าใครเป็นครู/ผู้บริหาร/ผู้ดูแลระบบ
+// rules ชุดนี้จึง "ตรวจรูปแบบข้อมูล + ปิดส่วนที่ไม่ได้ใช้" เพื่อกันข้อมูลเสีย/ถูกทำลายเป็นวงกว้าง
+// แต่ยังกันคนที่ตั้งใจอ่านหรือแก้ข้อมูลทีละรายการไม่ได้ — ต้องย้ายไป Firebase Authentication จึงจะปิดได้จริง
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── ตัวช่วย ──
+    function str(v, max) { return v is string && v.size() <= max; }
+    function optStr(d, k, max) { return !(k in d) || str(d[k], max); }
+    function isDate(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function unchanged(k) { return request.resource.data.get(k, null) == resource.data.get(k, null); }
+
+    // ── การตั้งค่าระบบ: อนุญาตเฉพาะคีย์ที่ระบบใช้ และห้ามลบ ──
+    match /sv_config/{key} {
+      allow read: if true;
+      allow create, update: if key in ['settings', 'structure', 'blockedDates', 'timetable', 'timetableExceptions']
+                            && request.resource.data.keys().hasOnly(['value']);
+      allow delete: if false;
+    }
+
+    // ── รายการจองนิเทศ ──
+    function validBooking(d) {
+      return str(d.teacherId, 64) && d.teacherId.size() > 0
+          && isDate(d.date)
+          && str(d.time, 60)
+          && optStr(d, 'subject', 200)
+          && optStr(d, 'classRoom', 120)
+          && (!('evals' in d) || d.evals is map)
+          && d.keys().size() <= 40;
+    }
+    match /sv_bookings/{id} {
+      allow read: if true;
+      allow create: if validBooking(request.resource.data) && request.resource.data.get('id', id) == id;
+      // แก้กรรมการ/ผลประเมินได้ แต่ห้ามเปลี่ยนเจ้าของรายการ วัน คาบ และเวลาที่สร้าง
+      allow update: if validBooking(request.resource.data)
+                    && unchanged('teacherId') && unchanged('date') && unchanged('time') && unchanged('createdAt');
+      allow delete: if true;
+    }
+
+    // ── ผู้ใช้ ──
+    function validUser(d) {
+      return str(d.email, 120) && d.email.matches('^[^@\\s]+@[^@\\s]+$')
+          && str(d.displayName, 120) && d.displayName.size() > 0
+          && (!('role' in d) || d.role in ['teacher', 'admin', 'sysadmin'])
+          && (!('roles' in d) || (d.roles is list && d.roles.size() <= 3 && d.roles.hasOnly(['teacher', 'admin', 'sysadmin'])))
+          && (!('approved' in d) || d.approved is bool)
+          && (!('password' in d) || (d.password is string && d.password.size() >= 4 && d.password.size() <= 100))
+          && (!('mustChangePassword' in d) || d.mustChangePassword is bool)
+          && optStr(d, 'subjectGroup', 100)
+          && optStr(d, 'subjectTrack', 50)
+          && d.keys().size() <= 20;
+    }
+    match /sv_users/{uid} {
+      allow read: if true;   // หน้า login ยังต้องอ่านรายชื่อผู้ใช้
+      allow create: if validUser(request.resource.data) && 'password' in request.resource.data;
+      // บัญชีผู้ดูแลระบบหลัก (u_sa1) ต้องคงบทบาทผู้ดูแลระบบไว้เสมอ
+      allow update: if validUser(request.resource.data)
+                    && (uid != 'u_sa1' || request.resource.data.get('role', '') == 'sysadmin');
+      allow delete: if uid != 'u_sa1';
+    }
+
+    // ── คำขอรีเซ็ตรหัสผ่าน (ส่งจากหน้า login) ──
+    match /sv_resetRequests/{rid} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['email', 'userId', 'displayName', 'note', 'createdAt'])
+                            && str(request.resource.data.email, 120)
+                            && rid == 'rr_' + request.resource.data.email.lower().replace('[^a-z0-9]', '_')
+                            && str(request.resource.data.userId, 64)
+                            && optStr(request.resource.data, 'displayName', 120)
+                            && optStr(request.resource.data, 'note', 200)
+                            && str(request.resource.data.createdAt, 40);
+      allow delete: if true;
+    }
+
+    // collection อื่นทั้งหมด: ปิด (ไม่มี match = ไม่อนุญาต)
+  }
+}
