@@ -73,9 +73,19 @@ const hasRole        = (u,r) => getRoles(u).includes(r);
 
 // ── ผู้บริหารประจำกลุ่มสาระ (กรรมการท่านที่ 1 ถูกล็อกตามกลุ่มสาระของครูผู้จอง) ──
 // ค่าเริ่มต้น: จับคู่จากชื่อ/นามสกุลผู้บริหาร — ปรับได้ใน ตั้งค่า > ผู้บริหารประจำกลุ่ม
+// กลุ่มวิทยาศาสตร์และเทคโนโลยี แยกสาขา: ครูวิทยาศาสตร์ / ครูเทคโนโลยี (ฟิลด์ subjectTrack ของผู้ใช้)
+const SCI_GROUP   = "วิทยาศาสตร์และเทคโนโลยี";
+const SCI_TRACKS  = ["วิทยาศาสตร์","เทคโนโลยี"];
+const TECH_KEY    = "วิทยาศาสตร์และเทคโนโลยี (ครูเทคโนโลยี)";
+const supervisorKeyOf = u => u?.subjectGroup===SCI_GROUP&&u?.subjectTrack==="เทคโนโลยี" ? TECH_KEY : (u?.subjectGroup||"");
+const groupLabel = u => u?.subjectGroup===SCI_GROUP&&u?.subjectTrack ? `${SCI_GROUP} (${u.subjectTrack})` : (u?.subjectGroup||"");
+const SUPERVISOR_ROWS = SUBJECT_GROUPS.flatMap(g=>g===SCI_GROUP
+  ? [{key:SCI_GROUP,label:`${SCI_GROUP} — ครูวิทยาศาสตร์`},{key:TECH_KEY,label:`${SCI_GROUP} — ครูเทคโนโลยี`}]
+  : [{key:g,label:g}]);
 const DEFAULT_GROUP_SUPERVISOR_KEYS = {
+  [TECH_KEY]:["ธเนศ","น้อยดี"],
   "คณิตศาสตร์":["ธเนศ","น้อยดี"], "แนะแนว":["ธเนศ","น้อยดี"],
-  "สังคมศึกษา ศาสนา และวัฒนธรรม":["สิทธิริทธ์","วรชื่น"], "สุขศึกษาและพลศึกษา":["สิทธิริทธ์","วรชื่น"], "ศิลปะ":["สิทธิริทธ์","วรชื่น"],
+  "สังคมศึกษา ศาสนา และวัฒนธรรม":["สิทธิริทธิ์","วรชื่น"], "สุขศึกษาและพลศึกษา":["สิทธิริทธิ์","วรชื่น"], "ศิลปะ":["สิทธิริทธิ์","วรชื่น"],
   "ภาษาไทย":["สิทธิชัย","อริยทรัพย์"], "ภาษาต่างประเทศ":["สิทธิชัย","อริยทรัพย์"],
   "วิทยาศาสตร์และเทคโนโลยี":["อารักษ์","แตงน้อย"], "การงานอาชีพ":["อารักษ์","แตงน้อย"],
 };
@@ -93,7 +103,8 @@ const lockedSupervisorFor = (teacher,admins,settings) => {
   const oid = settings?.teacherSupervisors?.[teacher.id];
   const o = oid&&admins.find(a=>a.id===oid);
   if(o) return o;
-  return teacher.subjectGroup ? groupSupervisor(teacher.subjectGroup,admins,settings) : null;
+  const key = supervisorKeyOf(teacher);
+  return key ? groupSupervisor(key,admins,settings) : null;
 };
 const getPrimaryRole = (u) => { const rs=getRoles(u); return ["sysadmin","admin","teacher"].find(r=>rs.includes(r))||rs[0]||"teacher"; };
 const getRoleLabel   = (u) => getRoles(u).map(r=>ROLES[r]||r).join(" / ");
@@ -1303,7 +1314,7 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled}){
         <div className="draw-card">
           <div style={{fontSize:12,fontWeight:700,color:"#B45309",letterSpacing:".08em"}}>🎉 ได้กรรมการท่านที่ 3 แล้ว 🎉</div>
           <div style={{fontSize:22,fontWeight:900,color:"#1E3A8A",margin:"8px 0 6px"}}>{drawn.displayName}</div>
-          {drawn.subjectGroup&&<span style={{fontSize:12,background:"#EDE9FE",color:"#6D28D9",borderRadius:12,padding:"3px 12px",fontWeight:700}}>📚 {drawn.subjectGroup}</span>}
+          {drawn.subjectGroup&&<span style={{fontSize:12,background:"#EDE9FE",color:"#6D28D9",borderRadius:12,padding:"3px 12px",fontWeight:700}}>📚 {groupLabel(drawn)}</span>}
         </div>
       </>)}
     </div>
@@ -1985,14 +1996,14 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
 
   const supAdmins = users.filter(u=>hasRole(u,"admin")&&u.approved);
   const supTeachers = users.filter(u=>hasRole(u,"teacher")&&u.approved).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
-  const [groupSup, setGroupSup] = useState(()=>Object.fromEntries(SUBJECT_GROUPS.map(g=>[g,settings.groupSupervisors?.[g]||""])));
+  const [groupSup, setGroupSup] = useState(()=>Object.fromEntries(SUPERVISOR_ROWS.map(({key})=>[key,settings.groupSupervisors?.[key]||""])));
   const [teacherSup, setTeacherSup] = useState(()=>({...(settings.teacherSupervisors||{})}));
   const [supPickTeacher, setSupPickTeacher] = useState("");
   const [supSaving, setSupSaving] = useState(false);
   const [supMsg, setSupMsg] = useState("");
   const saveSupervisors = async () => {
     setSupSaving(true);
-    const gs = Object.fromEntries(SUBJECT_GROUPS.map(g=>{ const id=groupSup[g]||defaultGroupSupervisor(g,supAdmins)?.id||""; return [g,id]; }).filter(([,id])=>id));
+    const gs = Object.fromEntries(SUPERVISOR_ROWS.map(({key:g})=>{ const id=groupSup[g]||defaultGroupSupervisor(g,supAdmins)?.id||""; return [g,id]; }).filter(([,id])=>id));
     const ts = Object.fromEntries(Object.entries(teacherSup).filter(([,id])=>id));
     await onSaveSettings({...settings,groupSupervisors:gs,teacherSupervisors:ts});
     setSupMsg("✅ บันทึกผู้บริหารประจำกลุ่มสาระเรียบร้อยแล้ว"); setTimeout(()=>setSupMsg(""),3000);
@@ -2069,11 +2080,11 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
           <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ผู้บริหารประจำกลุ่มสาระ</h3>
           <p style={{fontSize:13,color:"var(--TS)",marginBottom:16}}>กรรมการท่านที่ 1 (ผู้บริหาร) จะถูกล็อกอัตโนมัติตามกลุ่มสาระของครูผู้จอง ครูจะเปลี่ยนเองไม่ได้</p>
           <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:22}}>
-            {SUBJECT_GROUPS.map(g=>{
+            {SUPERVISOR_ROWS.map(({key:g,label})=>{
               const def=defaultGroupSupervisor(g,supAdmins);
               return (
                 <div key={g} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:"#F9FAFB",borderRadius:8,padding:"8px 12px"}}>
-                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>📚 {g}</span>
+                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>📚 {label}</span>
                   <select className="inp" style={{flex:"1 1 220px",width:"auto"}} value={groupSup[g]||def?.id||""} onChange={e=>setGroupSup(p=>({...p,[g]:e.target.value}))}>
                     <option value="">- ไม่กำหนด (ครูเลือกเอง) -</option>
                     {supAdmins.map(a=><option key={a.id} value={a.id}>{a.displayName}</option>)}
@@ -2083,14 +2094,14 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
             })}
           </div>
           <h4 style={{fontWeight:700,color:"var(--P)",fontSize:14,marginBottom:4}}>กำหนดรายบุคคล (มีผลก่อนกลุ่มสาระ)</h4>
-          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>เช่น ครูเทคโนโลยี ที่อยู่กลุ่มวิทยาศาสตร์และเทคโนโลยี แต่ให้ผู้บริหารอีกท่านนิเทศ</p>
+          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>ใช้กรณีพิเศษที่ครูบางคนต้องให้ผู้บริหารต่างจากกลุ่มสาระ (สาขาครูวิทย์/ครูเทคโนโลยี ให้ตั้งที่หน้า ผู้ใช้ → แก้ไขครู)</p>
           <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10}}>
             {Object.keys(teacherSup).length===0&&<div style={{fontSize:13,color:"var(--TS)",background:"#F9FAFB",borderRadius:8,padding:"10px 12px"}}>ยังไม่มีครูที่กำหนดรายบุคคล</div>}
             {Object.entries(teacherSup).map(([tid,aid])=>{
               const t=supTeachers.find(x=>x.id===tid);
               return (
                 <div key={tid} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:8,padding:"8px 12px"}}>
-                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t?.displayName||"(ไม่พบผู้ใช้)"}{t?.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {t.subjectGroup}</span>}</span>
+                  <span style={{flex:"1 1 200px",fontWeight:600,fontSize:13.5}}>👩‍🏫 {t?.displayName||"(ไม่พบผู้ใช้)"}{t?.subjectGroup&&<span style={{fontSize:11,color:"var(--TS)",fontWeight:500}}> · {groupLabel(t)}</span>}</span>
                   <select className="inp" style={{flex:"1 1 200px",width:"auto"}} value={aid} onChange={e=>setTeacherSup(p=>({...p,[tid]:e.target.value}))}>
                     {supAdmins.map(a=><option key={a.id} value={a.id}>{a.displayName}</option>)}
                   </select>
@@ -2102,11 +2113,11 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
           <div style={{display:"flex",gap:8,marginBottom:16,flexWrap:"wrap"}}>
             <select className="inp" style={{flex:"1 1 260px",width:"auto"}} value={supPickTeacher} onChange={e=>setSupPickTeacher(e.target.value)}>
               <option value="">- เลือกครูเพื่อกำหนดรายบุคคล -</option>
-              {supTeachers.filter(t=>!teacherSup[t.id]).map(t=><option key={t.id} value={t.id}>{t.displayName}{t.subjectGroup?` (${t.subjectGroup})`:""}</option>)}
+              {supTeachers.filter(t=>!teacherSup[t.id]).map(t=><option key={t.id} value={t.id}>{t.displayName}{t.subjectGroup?` (${groupLabel(t)})`:""}</option>)}
             </select>
             <button className="btn bx" disabled={!supPickTeacher||!supAdmins.length} onClick={()=>{
               const t=supTeachers.find(x=>x.id===supPickTeacher);
-              const init=(t&&groupSupervisor(t.subjectGroup,supAdmins,{groupSupervisors:groupSup}))||supAdmins[0];
+              const init=(t&&groupSupervisor(supervisorKeyOf(t),supAdmins,{groupSupervisors:groupSup}))||supAdmins[0];
               setTeacherSup(p=>({...p,[supPickTeacher]:init?.id||""})); setSupPickTeacher("");
             }}>➕ เพิ่ม</button>
           </div>
@@ -2320,7 +2331,7 @@ function UAvatar({ name, role, size=40 }) {
 function UserModal({ user, onClose, onSave }) {
   const isEdit = !!user?.id;
   const initRoles = Array.isArray(user?.roles)&&user.roles.length ? user.roles : user?.role ? [user.role] : ["teacher"];
-  const [form, setForm] = useState({ displayName:user?.displayName||"", email:user?.email||"", roles:initRoles, password:"", subjectGroup:user?.subjectGroup||"" });
+  const [form, setForm] = useState({ displayName:user?.displayName||"", email:user?.email||"", roles:initRoles, password:"", subjectGroup:user?.subjectGroup||"", subjectTrack:user?.subjectTrack||"" });
   const [loading, setLoading] = useState(false);
   const set = k => e => setForm(f=>({...f,[k]:e.target.value}));
   const toggleRole = (role) => setForm(f => {
@@ -2373,6 +2384,19 @@ function UserModal({ user, onClose, onSave }) {
               </select>
             </div>
           )}
+          {form.roles.includes("teacher")&&form.subjectGroup===SCI_GROUP&&(
+            <div>
+              <label style={lbl}>สาขา (กลุ่มวิทยาศาสตร์และเทคโนโลยี)</label>
+              <div style={{display:"flex",gap:8}}>
+                {SCI_TRACKS.map(tr=>{const on=form.subjectTrack===tr;return(
+                  <button key={tr} type="button" onClick={()=>setForm(f=>({...f,subjectTrack:tr}))}
+                    style={{flex:1,padding:"10px",borderRadius:9,border:`2px solid ${on?"#0369a1":"var(--BD)"}`,background:on?"#e0f2fe":"transparent",color:on?"#0369a1":"var(--T)",cursor:"pointer",fontSize:14,fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>
+                    {tr==="วิทยาศาสตร์"?"🔬 ครูวิทยาศาสตร์":"💻 ครูเทคโนโลยี"}
+                  </button>);})}
+              </div>
+              {!form.subjectTrack&&<div style={{fontSize:12,color:"#B45309",marginTop:6}}>⚠️ ยังไม่ระบุสาขา — ระบบจะถือเป็นครูวิทยาศาสตร์</div>}
+            </div>
+          )}
           <div style={{display:"flex",gap:10,marginTop:4}}>
             <button onClick={onClose} style={{flex:1,padding:"10px",borderRadius:9,border:"1.5px solid var(--BD)",background:"transparent",cursor:"pointer",fontSize:14,fontWeight:600,fontFamily:"Sarabun,sans-serif"}}>ยกเลิก</button>
             <button onClick={handleSave} disabled={loading} style={{flex:2,padding:"10px",borderRadius:9,border:"none",background:isEdit?"#6366f1":"#10b981",color:"#fff",cursor:loading?"wait":"pointer",fontSize:14,fontWeight:700,fontFamily:"Sarabun,sans-serif"}}>
@@ -2405,14 +2429,15 @@ function UsersTab({ users }) {
   const updateStatus = id => updateDoc(userRef(id),{approved:true});
   const updateRole   = (id,role) => updateDoc(userRef(id),{role});
   const removeUser   = id => { if(confirm("ยืนยันการลบผู้ใช้งานรายนี้?")) deleteDoc(userRef(id)); };
-  const handleSave = async ({ id, displayName, email, roles, password, subjectGroup }) => {
+  const handleSave = async ({ id, displayName, email, roles, password, subjectGroup, subjectTrack }) => {
     const ra = Array.isArray(roles) && roles.length ? roles : ["teacher"];
     const sg = ra.includes("teacher") ? (subjectGroup||"") : "";
+    const st = sg===SCI_GROUP ? (subjectTrack||"") : "";
     if(id) {
-      await updateDoc(userRef(id), { displayName, email, roles: ra, role: ra[0], subjectGroup: sg });
+      await updateDoc(userRef(id), { displayName, email, roles: ra, role: ra[0], subjectGroup: sg, subjectTrack: st });
     } else {
       const newId = uid();
-      await setDoc(doc(db,"sv_users",newId), { email:email.trim().toLowerCase(), displayName:displayName.trim(), password:password||"school1234", roles:ra, role:ra[0], subjectGroup:sg, approved:true, createdAt:new Date().toISOString() });
+      await setDoc(doc(db,"sv_users",newId), { email:email.trim().toLowerCase(), displayName:displayName.trim(), password:password||"school1234", roles:ra, role:ra[0], subjectGroup:sg, subjectTrack:st, approved:true, createdAt:new Date().toISOString() });
     }
   };
   const pending  = users.filter(u=>!u.approved&&u.role!=="sysadmin");
@@ -2532,7 +2557,9 @@ function UsersTab({ users }) {
                         <div key={u.id} style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
                           <UAvatar name={u.displayName} role="teacher" size={44}/>
                           <div style={{flex:1,minWidth:0}}>
-                            <div style={{fontWeight:700,fontSize:14}}>{u.displayName}</div>
+                            <div style={{fontWeight:700,fontSize:14}}>{u.displayName}
+                              {u.subjectGroup===SCI_GROUP&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,borderRadius:10,padding:"1px 8px",background:u.subjectTrack==="เทคโนโลยี"?"#EDE9FE":u.subjectTrack?"#DCFCE7":"#FEF3C7",color:u.subjectTrack==="เทคโนโลยี"?"#6D28D9":u.subjectTrack?"#166534":"#92400E"}}>{u.subjectTrack==="เทคโนโลยี"?"💻 เทคโนโลยี":u.subjectTrack?"🔬 วิทยาศาสตร์":"⚠️ ยังไม่ระบุสาขา"}</span>}
+                            </div>
                             <div style={{fontSize:12,color:"var(--TS)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
                           </div>
                           <select value={u.role} onChange={e=>updateRole(u.id,e.target.value)}
