@@ -196,7 +196,7 @@ const splitTime = t => { const [range="",p=""]=(t||"").split("\n"); return {peri
 const committeeOf = b => [
   {id:b.adminId,   name:b.adminName,   tag:"ผู้บริหาร"},
   {id:b.teacher1Id,name:b.teacher1Name,tag:"กลุ่มสาระ"},
-  {id:b.teacher2Id,name:b.teacher2Name,tag:"จุ่ม"},
+  {id:b.teacher2Id,name:b.teacher2Name,tag:"ครูต่างกลุ่มสาระ"},
 ].filter(e=>e.id).map(e=>({...e,submitted:!!b.evals?.[e.id]?.submitted}));
 const evalIds        = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(Boolean);
 const submittedCount = b => evalIds(b).filter(id=>b.evals?.[id]?.submitted).length;
