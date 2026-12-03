@@ -2759,7 +2759,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
   const terms=sortTerms(settings.terms);
   const [termId,setTermId]=useState(()=>(termOfDate(today(),terms)||terms[0]||{}).id||"");
   const term=terms.find(t=>t.id===termId)||null;
-  const uname=id=>users.find(u=>u.id===id)?.name||"(ไม่พบผู้ใช้)";
+  const uname=id=>users.find(u=>u.id===id)?.displayName||"(ไม่พบผู้ใช้)";
   const rows=[];
   bookings.filter(b=>inTerm(b,term)).forEach(b=>{
     const id=b.drawnId||(b.teacher2Drawn!==false?b.teacher2Id:"");
@@ -2768,7 +2768,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
   rows.sort((a,b)=>a.b.date.localeCompare(b.b.date));
   const drawnSet=new Set(rows.map(r=>r.id));
   const teachers=users.filter(u=>u.role==="teacher"&&u.approved);
-  const remaining=teachers.filter(u=>!drawnSet.has(u.id)).sort((a,b)=>(a.subjectGroup||"").localeCompare(b.subjectGroup||"")||(a.name||"").localeCompare(b.name||"","th"));
+  const remaining=teachers.filter(u=>!drawnSet.has(u.id)).sort((a,b)=>(a.subjectGroup||"").localeCompare(b.subjectGroup||"")||(a.displayName||"").localeCompare(b.displayName||"","th"));
   // การจองที่แอดมินแก้กรรมการไปแล้วโดยไม่รู้ว่าเดิมจุ่มได้ใคร → ให้แอดมินระบุเอง
   const unknown=bookings.filter(b=>inTerm(b,term)&&b.committeeEditedAt&&b.teacher2Drawn===false&&!b.drawnId).sort((a,b)=>a.date.localeCompare(b.date));
   const saveDrawn=async b=>{ const id=pick[b.id]; if(!id) return; setBusyId(b.id); await onUpdateBooking({...b,drawnId:id}); setBusyId(""); };
@@ -2794,7 +2794,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
               <div style={{flex:"1 1 220px"}}>{b.date} คาบ {b.time} · ผู้จอง: <b>{uname(b.teacherId)}</b><div style={{fontSize:12,color:"var(--TS)"}}>ปัจจุบันกรรมการท่านที่ 3: {uname(b.teacher2Id)}</div></div>
               <select className="inp" style={{maxWidth:220}} value={pick[b.id]||""} onChange={e=>setPick(p=>({...p,[b.id]:e.target.value}))}>
                 <option value="">— เลือกคนที่จุ่มได้เดิม —</option>
-                {teachers.slice().sort((x,y)=>(x.name||"").localeCompare(y.name||"","th")).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
+                {teachers.slice().sort((x,y)=>(x.displayName||"").localeCompare(y.displayName||"","th")).map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}
               </select>
               <button className="btn bp" disabled={!pick[b.id]||busyId===b.id} onClick={()=>saveDrawn(b)}>{busyId===b.id?"กำลังบันทึก...":"บันทึก"}</button>
             </div>
@@ -2816,7 +2816,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
           <h4 style={{fontWeight:700,marginBottom:10}}>🎯 ยังเหลือในกล่อง ({remaining.length} คน)</h4>
           {!remaining.length&&<div style={{color:"var(--TS)",fontSize:13}}>ถูกจุ่มครบทุกคนแล้ว</div>}
           {remaining.map(u=>(
-            <div key={u.id} style={{padding:"5px 8px",fontSize:13}}>{u.name}<span style={{color:"var(--TS)",fontSize:12}}> · {u.subjectGroup||"-"}</span></div>
+            <div key={u.id} style={{padding:"5px 8px",fontSize:13}}>{u.displayName}<span style={{color:"var(--TS)",fontSize:12}}> · {u.subjectGroup||"-"}</span></div>
           ))}
         </div>
       </div>
