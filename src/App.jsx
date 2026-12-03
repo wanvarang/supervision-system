@@ -1817,9 +1817,9 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
   // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก ──
   // ห้ามซ้ำ: ใครถูกจุ่มไปแล้วในภาคเรียนเดียวกัน จะไม่อยู่ในกล่องอีก (กรรมการท่านที่ 2 ซ้ำได้ตามปกติ)
-  // นับเฉพาะรายการที่ได้มาจากการจุ่ม (teacher2Drawn) — ผู้ดูแลระบบเปลี่ยนกรรมการเองไม่นับ
+  // นับทั้ง drawnId (คนที่จุ่มได้เดิม แม้แอดมินเปลี่ยนกรรมการแล้ว) และ teacher2Id ของรายการที่ไม่ใช่แอดมินกำหนดเอง (teacher2Drawn!==false)
   const drawTerm=selDate?termOfDate(selDate,settings.terms):null;
-  const drawnIds=new Set(bookings.filter(b=>b.teacher2Drawn&&b.teacher2Id&&inTerm(b,drawTerm)).map(b=>b.teacher2Id));
+  const drawnIds=new Set(bookings.filter(b=>inTerm(b,drawTerm)).flatMap(b=>[b.drawnId,b.teacher2Drawn!==false?b.teacher2Id:""]).filter(Boolean));
   const drawableAt=(date,t)=>freeOtherAt(date,t).filter(x=>!drawnIds.has(x.id));
   const freePool=slotChosen?drawableAt(selDate,selTime).filter(t=>t.id!==t1Eff):[];
   const drawCandidates=freePool;
@@ -2105,7 +2105,9 @@ function CommitteeEditModal({booking,users,bookings,experts=[],onClose,onSave}){
         adminId,adminName:name(adminId),
         teacher1Id:t1Id,teacher1Name:name(t1Id),
         teacher2Id:t2Id,teacher2Name:name(t2Id),
-        teacher2Drawn:t2Id===booking.teacher2Id?!!booking.teacher2Drawn:false,
+        teacher2Drawn:t2Id===booking.teacher2Id?booking.teacher2Drawn!==false:false,
+        // จำคนที่จุ่มได้เดิมไว้ แม้แอดมินเปลี่ยนกรรมการ → ยังนับว่าถูกจุ่มแล้วในภาคเรียนนี้
+        drawnId:booking.drawnId||(booking.teacher2Drawn!==false?booking.teacher2Id:"")||"",
         evals,committeeEditedAt:new Date().toISOString()});
       onClose();
     }catch{ setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
