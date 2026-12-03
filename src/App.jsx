@@ -2753,7 +2753,9 @@ ${!isTeacher ? `
 }
 
 // แอดมินดูว่าใครถูกจุ่มเป็นกรรมการท่านที่ 3 ไปแล้วในภาคเรียนที่เลือก และใครยังเหลือ
-function DrawStatusPanel({settings,users,bookings}){
+function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
+  const [pick,setPick]=useState({});
+  const [busyId,setBusyId]=useState("");
   const terms=sortTerms(settings.terms);
   const [termId,setTermId]=useState(()=>(termOfDate(today(),terms)||terms[0]||{}).id||"");
   const term=terms.find(t=>t.id===termId)||null;
@@ -2767,6 +2769,9 @@ function DrawStatusPanel({settings,users,bookings}){
   const drawnSet=new Set(rows.map(r=>r.id));
   const teachers=users.filter(u=>u.role==="teacher"&&u.approved);
   const remaining=teachers.filter(u=>!drawnSet.has(u.id)).sort((a,b)=>(a.subjectGroup||"").localeCompare(b.subjectGroup||"")||(a.name||"").localeCompare(b.name||"","th"));
+  // การจองที่แอดมินแก้กรรมการไปแล้วโดยไม่รู้ว่าเดิมจุ่มได้ใคร → ให้แอดมินระบุเอง
+  const unknown=bookings.filter(b=>inTerm(b,term)&&b.committeeEditedAt&&b.teacher2Drawn===false&&!b.drawnId).sort((a,b)=>a.date.localeCompare(b.date));
+  const saveDrawn=async b=>{ const id=pick[b.id]; if(!id) return; setBusyId(b.id); await onUpdateBooking({...b,drawnId:id}); setBusyId(""); };
   const dupIds=new Set(rows.filter((r,i)=>rows.findIndex(x=>x.id===r.id)!==i).map(r=>r.id));
   return(
     <div style={{maxWidth:900}}>
@@ -2780,6 +2785,22 @@ function DrawStatusPanel({settings,users,bookings}){
         <div style={{marginTop:10,fontSize:13,fontWeight:700}}>ถูกจุ่มแล้ว {drawnSet.size} คน · เหลือ {remaining.length} จากครูทั้งหมด {teachers.length} คน</div>
         {dupIds.size>0&&<div style={{marginTop:6,color:"var(--R,#B91C1C)",fontSize:13,fontWeight:700}}>⚠️ มี {dupIds.size} คนถูกจุ่มซ้ำ (แถวที่ไฮไลต์สีแดง)</div>}
       </div>
+      {unknown.length>0&&(
+        <div className="card" style={{marginBottom:14,border:"2px solid #FCD34D"}}>
+          <h4 style={{fontWeight:700,marginBottom:6}}>❓ แอดมินแก้กรรมการแล้ว ไม่ทราบว่าเดิมจุ่มได้ใคร ({unknown.length} รายการ)</h4>
+          <p style={{fontSize:12,color:"var(--TS)",marginBottom:10}}>เลือกคนที่ครูจุ่มได้เดิมแล้วกดบันทึก คนนั้นจะถูกตัดออกจากกล่องจุ่มในภาคเรียนนี้ (ถ้าไม่ได้จุ่ม ปล่อยไว้ได้)</p>
+          {unknown.map(b=>(
+            <div key={b.id} style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--BD)",fontSize:13}}>
+              <div style={{flex:"1 1 220px"}}>{b.date} คาบ {b.time} · ผู้จอง: <b>{uname(b.teacherId)}</b><div style={{fontSize:12,color:"var(--TS)"}}>ปัจจุบันกรรมการท่านที่ 3: {uname(b.teacher2Id)}</div></div>
+              <select className="inp" style={{maxWidth:220}} value={pick[b.id]||""} onChange={e=>setPick(p=>({...p,[b.id]:e.target.value}))}>
+                <option value="">— เลือกคนที่จุ่มได้เดิม —</option>
+                {teachers.slice().sort((x,y)=>(x.name||"").localeCompare(y.name||"","th")).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+              <button className="btn bp" disabled={!pick[b.id]||busyId===b.id} onClick={()=>saveDrawn(b)}>{busyId===b.id?"กำลังบันทึก...":"บันทึก"}</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))",gap:14}}>
         <div className="card">
           <h4 style={{fontWeight:700,marginBottom:10}}>✅ ถูกจุ่มแล้ว ({rows.length} รายการ)</h4>
@@ -2803,7 +2824,7 @@ function DrawStatusPanel({settings,users,bookings}){
   );
 }
 
-function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
+function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUpdateBooking,onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
   const [tab, setTab] = useState("general");
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
@@ -3275,7 +3296,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onSa
           <button onClick={saveExperts} disabled={exSaving||!exDirty} className="btn bp" style={{marginTop:14}}>💾 {exSaving?"กำลังบันทึก...":"บันทึกการแก้ไข"}</button>
         </div>
       )}
-      {tab==="draw"&&<DrawStatusPanel settings={settings} users={users} bookings={bookings}/>}
+      {tab==="draw"&&<DrawStatusPanel settings={settings} users={users} bookings={bookings} onUpdateBooking={onUpdateBooking}/>}
       {tab==="blocked"&&(
         <div className="g2" style={{alignItems:"start"}}>
           <div className="card">
@@ -3991,7 +4012,7 @@ export default function App() {
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
-          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
+          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onUpdateBooking={updateBooking} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
           {curPage==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
