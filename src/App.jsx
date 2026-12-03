@@ -1766,12 +1766,15 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const t1Note=t=>{ if(!slotChosen) return null; const v=teachingAt(t,selDate,selTime,tt);
     return v===false?{text:"ว่าง",color:"#065F46",bg:"#D1FAE5"}:v===true?{text:"มีคาบสอน",color:"#92400E",bg:"#FEF3C7"}:null; };
 
-  // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก — ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว ──
-  const drawCount={};
-  bookings.forEach(b=>{ if(b.teacher2Drawn&&b.teacher2Id) drawCount[b.teacher2Id]=(drawCount[b.teacher2Id]||0)+1; });
-  const freePool=slotChosen?freeOtherAt(selDate,selTime).filter(t=>t.id!==t1Eff):[];
-  const minDraw=freePool.length?Math.min(...freePool.map(t=>drawCount[t.id]||0)):0;
-  const drawCandidates=freePool.filter(t=>(drawCount[t.id]||0)===minDraw);
+  // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก ──
+  // ห้ามซ้ำ: ใครถูกจุ่มไปแล้วในภาคเรียนเดียวกัน จะไม่อยู่ในกล่องอีก (กรรมการท่านที่ 2 ซ้ำได้ตามปกติ)
+  // นับเฉพาะรายการที่ได้มาจากการจุ่ม (teacher2Drawn) — ผู้ดูแลระบบเปลี่ยนกรรมการเองไม่นับ
+  const drawTerm=selDate?termOfDate(selDate,settings.terms):null;
+  const drawnIds=new Set(bookings.filter(b=>b.teacher2Drawn&&b.teacher2Id&&inTerm(b,drawTerm)).map(b=>b.teacher2Id));
+  const drawableAt=(date,t)=>freeOtherAt(date,t).filter(x=>!drawnIds.has(x.id));
+  const freePool=slotChosen?drawableAt(selDate,selTime).filter(t=>t.id!==t1Eff):[];
+  const drawCandidates=freePool;
+  const allFreeDrawn=slotChosen&&!freePool.length&&freeOtherAt(selDate,selTime).some(t=>t.id!==t1Eff);
   const drawForSlot=draw&&draw.date===selDate&&draw.time===selTime?draw:null;
   const drawnTeacher=drawForSlot?teachers.find(t=>t.id===drawForSlot.id)||null:null;
   const t2Id=drawnTeacher?.id||"";
@@ -1923,12 +1926,12 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
       {step===3&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคาบ — {fmtDate(selDate)}</h3>
-        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:12}}>📘 = คาบที่คุณมีสอนตามตารางสอน · 🎁 = จำนวนครูต่างกลุ่มสาระที่ว่างให้จุ่มในคาบนั้น</p>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:12}}>📘 = คาบที่คุณมีสอนตามตารางสอน · 🎁 = จำนวนครูต่างกลุ่มสาระที่ว่างและยังไม่เคยถูกจุ่มในภาคเรียนนี้</p>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))",gap:8}}>
           {TIME_SLOTS.map(t=>{
             const reason=slotBlockReason(selDate,t), blocked=!!reason, isSel=selTime===t;
             const mine=teachingAt(currentUser,selDate,t,tt)===true;
-            const nFree=blocked?0:freeOtherAt(selDate,t).length;
+            const nFree=blocked?0:drawableAt(selDate,t).length;
             const [range,label]=t.split("\n");
             return <button key={t} disabled={blocked} onClick={()=>pickTime(t)}
               style={{padding:"10px 6px",borderRadius:10,border:"1.5px solid",fontFamily:"var(--font-th)",cursor:blocked?"not-allowed":"pointer",
@@ -1938,7 +1941,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
               <span style={{fontSize:11,opacity:.85}}>{range}</span>
               {blocked
                 ? <span style={{fontSize:10.5,fontWeight:700}}>{reason}</span>
-                : <span style={{fontSize:10.5,fontWeight:700,color:isSel?"#fff":nFree?"#6D28D9":"#B91C1C"}}>{mine?"📘 ":""}🎁 ว่าง {nFree} คน</span>}
+                : <span style={{fontSize:10.5,fontWeight:700,color:isSel?"#fff":nFree?"#6D28D9":"#B91C1C"}}>{mine?"📘 ":""}🎁 จุ่มได้ {nFree} คน</span>}
             </button>;
           })}
         </div>
@@ -1977,10 +1980,10 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
           <div style={{fontSize:12,color:"#7C3AED",marginBottom:10}}>
             {drawnTeacher?"ระบบกรอกชื่อเป็นกรรมการท่านที่ 3 ให้อัตโนมัติแล้ว (จุ่มได้ครั้งเดียว)"
               :!t1Eff?"เลือกครูในกลุ่มสาระก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
-              :`กดที่กล่องเพื่อลุ้นรายชื่อ — มีครูว่างให้จุ่ม ${drawCandidates.length} ท่าน (ไม่ซ้ำกับที่ถูกจุ่มไปแล้ว)`}
+              :`กดที่กล่องเพื่อลุ้นรายชื่อ — มีครูว่างให้จุ่ม ${drawCandidates.length} ท่าน (ครูที่ถูกจุ่มไปแล้วในภาคเรียนนี้จะไม่อยู่ในกล่อง)`}
           </div>
           <MysteryDraw candidates={drawCandidates} drawn={drawnTeacher} onDrawn={t=>setDraw({id:t.id,date:selDate,time:selTime})} disabled={!t1Eff}
-            emptyText="ไม่มีครูต่างกลุ่มสาระที่ว่างในคาบนี้ — กรุณาเลือกคาบอื่น"/>
+            emptyText={allFreeDrawn?"ครูต่างกลุ่มสาระที่ว่างในคาบนี้ถูกจุ่มไปครบแล้วในภาคเรียนนี้ — กรุณาเลือกคาบอื่น":"ไม่มีครูต่างกลุ่มสาระที่ว่างในคาบนี้ — กรุณาเลือกคาบอื่น"}/>
         </div>
         {committeeValid
           ? <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#065F46",background:"#D1FAE5",border:"1px solid #A7F3D0",padding:"9px 13px",borderRadius:8,marginTop:2}}>✅ เลือกกรรมการครบแล้ว กดยืนยันการจองได้เลย</div>
