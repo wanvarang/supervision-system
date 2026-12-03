@@ -2321,6 +2321,7 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
               </div>
             );
           })}
+          {experts.length===0&&<div style={{fontSize:12,color:"#6D28D9",background:"#F5F3FF",border:"1px solid #DDD6FE",borderRadius:8,padding:"7px 11px",marginBottom:12}}>🎓 ยังไม่มีรายชื่อผู้ทรงคุณวุฒิ — เพิ่มได้ที่ ตั้งค่า &gt; 🎓 ผู้ทรงคุณวุฒิ แล้วจะขึ้นท้ายรายชื่อกรรมการทุกช่อง</div>}
           {!slotChosen&&<div style={{fontSize:12,color:"var(--TS)",marginTop:-6,marginBottom:12}}>💡 เลือกวันและคาบก่อน ระบบจะบอกว่าใครติดนิเทศ / มีคาบสอน</div>}
           {err&&<div role="alert" style={{color:"var(--R)",fontWeight:700,fontSize:13,marginBottom:12}}>⚠️ {err}</div>}
           <div style={{display:"flex",gap:10,justifyContent:"flex-end",flexWrap:"wrap"}}>
@@ -2762,17 +2763,27 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const [exPos, setExPos] = useState("");
   const [exMsg, setExMsg] = useState("");
   const [exSaving, setExSaving] = useState(false);
+  const cleanExperts = list => list.map(e=>({id:e.id,name:e.name.trim(),position:(e.position||"").trim()})).filter(e=>e.name);
+  const exDirty = JSON.stringify(cleanExperts(experts))!==JSON.stringify(settings.externalExperts||[]);
+  // เพิ่ม/ลบ บันทึกทันที (กันลืมกดบันทึกแล้วรายชื่อหาย) — แก้ชื่อ/ตำแหน่งในช่องต้องกด "บันทึกการแก้ไข"
+  const persistExperts = async (list,okMsg="✅ บันทึกแล้ว") => {
+    setExSaving(true);
+    try { await onSaveSettings({...settings,externalExperts:cleanExperts(list)}); setExMsg(okMsg); }
+    catch { setExMsg("⚠️ บันทึกไม่สำเร็จ กรุณาลองใหม่"); }
+    setExSaving(false);
+  };
   const addExpert = () => {
     const n=exName.trim(); if(!n){ setExMsg("⚠️ กรุณากรอกชื่อ-สกุล"); return; }
-    if(experts.some(e=>e.name===n)){ setExMsg("⚠️ มีชื่อนี้แล้ว"); return; }
-    setExperts(p=>[...p,{id:EXT_PREFIX+uid(),name:n.slice(0,120),position:exPos.trim().slice(0,160)}]);
-    setExName(""); setExPos(""); setExMsg("");
+    if(experts.some(e=>e.name.trim()===n)){ setExMsg("⚠️ มีชื่อนี้แล้ว"); return; }
+    const next=[...experts,{id:EXT_PREFIX+uid(),name:n.slice(0,120),position:exPos.trim().slice(0,160)}];
+    setExperts(next); setExName(""); setExPos("");
+    persistExperts(next,`✅ เพิ่ม ${n} แล้ว — เลือกได้ในหน้าสรุปผล (ลงตารางให้ครู / ✏️ กรรมการ)`);
   };
-  const saveExperts = async () => {
-    setExSaving(true);
-    await onSaveSettings({...settings,externalExperts:experts.map(e=>({id:e.id,name:e.name.trim(),position:(e.position||"").trim()})).filter(e=>e.name)});
-    setExSaving(false); setExMsg("✅ บันทึกแล้ว");
+  const removeExpert = e => {
+    if(!window.confirm(`ลบ ${e.name} ออกจากรายชื่อ?\n(รายการนิเทศที่มีผู้ทรงคุณวุฒิท่านนี้อยู่แล้วจะยังคงชื่อและคะแนนไว้)`)) return;
+    const next=experts.filter(x=>x.id!==e.id); setExperts(next); persistExperts(next,`✅ ลบ ${e.name} แล้ว`);
   };
+  const saveExperts = () => persistExperts(experts);
   const [bdSaving, setBdSaving] = useState(false);
 
   const supAdmins = users.filter(u=>isAdminUser(u)&&u.approved);
@@ -3181,7 +3192,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
               <input className="inp" value={exName} maxLength={120} onChange={e=>setExName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addExpert();}} placeholder="เช่น ดร.สมศรี ใจงาม"/></div>
             <div className="frow" style={{marginBottom:0,flex:"1 1 200px"}}><label className="flbl">ตำแหน่ง / หน่วยงาน</label>
               <input className="inp" value={exPos} maxLength={160} onChange={e=>setExPos(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addExpert();}} placeholder="เช่น ศึกษานิเทศก์ สพม.ลพบุรี"/></div>
-            <button type="button" onClick={addExpert} className="btn bx">➕ เพิ่ม</button>
+            <button type="button" onClick={addExpert} disabled={exSaving} className="btn bx">➕ เพิ่มและบันทึก</button>
           </div>
           {experts.length===0
             ? <p style={{color:"#9CA3AF",fontSize:13,marginBottom:10}}>ยังไม่มีรายชื่อ</p>
@@ -3191,14 +3202,15 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
                     <span style={{fontSize:18}}>🎓</span>
                     <input className="inp" value={e.name} maxLength={120} aria-label="ชื่อ-สกุล" onChange={ev=>setExperts(p=>p.map(x=>x.id===e.id?{...x,name:ev.target.value}:x))} style={{flex:"1 1 180px",padding:"6px 10px",fontSize:13.5,fontWeight:700}}/>
                     <input className="inp" value={e.position||""} maxLength={160} aria-label="ตำแหน่ง / หน่วยงาน" placeholder="ตำแหน่ง / หน่วยงาน" onChange={ev=>setExperts(p=>p.map(x=>x.id===e.id?{...x,position:ev.target.value}:x))} style={{flex:"1 1 180px",padding:"6px 10px",fontSize:13}}/>
-                    <button onClick={()=>{ if(window.confirm(`ลบ ${e.name} ออกจากรายชื่อ?\n(รายการนิเทศที่มีผู้ทรงคุณวุฒิท่านนี้อยู่แล้วจะยังคงชื่อและคะแนนไว้)`)) setExperts(p=>p.filter(x=>x.id!==e.id)); }}
+                    <button onClick={()=>removeExpert(e)} disabled={exSaving}
                       aria-label={`ลบ ${e.name}`} style={{background:"none",border:"none",cursor:"pointer",color:"#EF4444",fontSize:16}}>✕</button>
                   </div>
                 ))}
               </div>}
-          <p style={{fontSize:12,color:"var(--TS)",margin:"8px 0 0"}}>แก้ชื่อที่นี่จะมีผลกับการเลือกครั้งต่อไป — รายการนิเทศที่บันทึกไว้แล้วยังใช้ชื่อเดิม (เลือกใหม่ในหน้าสรุปผลเพื่ออัปเดต)</p>
+          <p style={{fontSize:12,color:"var(--TS)",margin:"8px 0 0"}}>กด "เพิ่มและบันทึก" / ✕ แล้วบันทึกทันที · แก้ชื่อที่นี่จะมีผลกับการเลือกครั้งต่อไป — รายการนิเทศที่บันทึกไว้แล้วยังใช้ชื่อเดิม (เลือกใหม่ในหน้าสรุปผลเพื่ออัปเดต)</p>
           {exMsg&&<div style={{fontSize:13,fontWeight:600,marginTop:10,color:exMsg.startsWith("⚠️")?"#B45309":"var(--G)"}}>{exMsg}</div>}
-          <button onClick={saveExperts} disabled={exSaving} className="btn bp" style={{marginTop:14}}>💾 {exSaving?"กำลังบันทึก...":"บันทึกรายชื่อผู้ทรงคุณวุฒิ"}</button>
+          {exDirty&&<div style={{fontSize:13,fontWeight:700,marginTop:10,color:"#B45309"}}>⚠️ มีการแก้ชื่อ/ตำแหน่งที่ยังไม่ได้บันทึก</div>}
+          <button onClick={saveExperts} disabled={exSaving||!exDirty} className="btn bp" style={{marginTop:14}}>💾 {exSaving?"กำลังบันทึก...":"บันทึกการแก้ไข"}</button>
         </div>
       )}
       {tab==="blocked"&&(
