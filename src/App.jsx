@@ -301,6 +301,17 @@ const parseTimetableCSV = text => {
   if(!teachers.length) throw new Error("ไม่พบข้อมูลครูในไฟล์ (คอลัมน์แรกต้องขึ้นต้นด้วย \"ตารางสอน <รหัส> <ชื่อ> ภาคเรียนที่ ...\")");
   return {term,teachers};
 };
+// วันปิดทำการ: เก็บเป็น [{date:"2026-12-05", reason:"วันพ่อแห่งชาติ"}] (ข้อมูลเก่าเป็นสตริงวันที่ล้วน — อ่านได้เหมือนกัน)
+const BLOCK_REASONS = ["วันหยุดราชการ","สอบกลางภาค","สอบปลายภาค","กิจกรรมโรงเรียน","ประชุม/อบรมครู","ปิดภาคเรียน"];
+const normBlocked = arr => {
+  const m = new Map();
+  (Array.isArray(arr)?arr:[]).forEach(x=>{
+    const date = typeof x==="string" ? x : x?.date;
+    if(typeof date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(date)) m.set(date,{date,reason:typeof x==="string"?"":String(x.reason||"").slice(0,120)});
+  });
+  return [...m.values()].sort((a,b)=>a.date.localeCompare(b.date));
+};
+const blockedMap = arr => Object.fromEntries(normBlocked(arr).map(b=>[b.date,b.reason]));
 const isEvaluator    = (userId,bookings) => bookings.some(b=>b.adminId===userId||b.teacher1Id===userId||b.teacher2Id===userId);
 const getStartOfAcademicYear = () => {
   const now = new Date();
@@ -457,7 +468,9 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 .app-main{margin-left:248px;min-height:100vh;}
 .topbar{position:sticky;top:0;z-index:300;display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 24px;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid #E2E8F0;}
 .topbar-title{flex:1;min-width:0;font-size:17px;font-weight:700;color:#172554;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.topbar-user{text-align:right;flex-shrink:0;line-height:1.3;}
+.topbar-user{margin-left:auto;text-align:right;flex-shrink:1;min-width:0;max-width:45%;line-height:1.3;}
+.topbar-user > div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.topbar-title{flex-shrink:0;max-width:60%;}
 .topbar-menu{width:38px;height:38px;border-radius:12px;border:none;background:#F1F5F9;color:#172554;font-size:18px;cursor:pointer;align-items:center;justify-content:center;flex-shrink:0;}
 .side-backdrop{display:none;}
 @media(max-width:860px){
@@ -1731,6 +1744,10 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const otherGroupTeachers=teachers.filter(t=>!myGroup||t.subjectGroup!==myGroup);
 
   // ── วัน/คาบ ──
+  const blk=blockedMap(blockedDates);
+  const [blkInfo,setBlkInfo]=useState("");
+  const monthKey=`${calY}-${String(calM+1).padStart(2,"0")}`;
+  const monthBlocked=normBlocked(blockedDates).filter(b=>b.date.startsWith(monthKey));
   const slotBlockReason=(date,t)=>{
     if(bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&b.time===t)) return "คุณจองไว้แล้ว";
     if(userBusy(currentUser.id,date,t,bookings)) return "คุณเป็นกรรมการ";
@@ -1871,13 +1888,33 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
         <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>เลือกได้เฉพาะวันจันทร์–ศุกร์ที่ไม่ใช่วันหยุด</p>
         <MiniCal year={calY} month={calM} onPrev={prevMon} onNext={nextMon}
           renderCell={(day,ds)=>{
-            const isPast=ds<todayStr,isBlk=blockedDates.includes(ds),isOff=!isSchoolDay(ds),isSel=ds===selDate;
+            const isPast=ds<todayStr,isBlk=ds in blk,isOff=!isSchoolDay(ds),isSel=ds===selDate;
             const off=isPast||isBlk||isOff;
             let bg="var(--W)",col="var(--T)",bc="var(--BD)";
-            if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(isBlk){bg="#FEE2E2";col="#EF4444";bc="#FECACA";} else if(off){bg="#F9FAFB";col="#D1D5DB";bc="#F3F4F6";}
-            return <button key={ds} onClick={()=>{if(!off)pickDate(ds);}} disabled={off}
-              style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:off?"not-allowed":"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isSel?700:400}}>{day}</button>;
+            if(isSel){bg="var(--P)";col="#fff";bc="var(--P)";} else if(isBlk){bg="#FEE2E2";col="#B91C1C";bc="#FCA5A5";} else if(off){bg="#F9FAFB";col="#D1D5DB";bc="#F3F4F6";}
+            const why=isBlk?`ปิดทำการ${blk[ds]?`: ${blk[ds]}`:""}`:"";
+            // วันปิดทำการกดได้เพื่อดูสาเหตุ แต่เลือกจองไม่ได้
+            return <button key={ds} title={why||undefined} aria-label={why?`${day} — ${why}`:undefined}
+              onClick={()=>{ if(isBlk&&!isPast){ setBlkInfo(`${fmtDate(ds)} — ${why}`); return; } if(!off){ setBlkInfo(""); pickDate(ds);} }}
+              disabled={off&&!(isBlk&&!isPast)}
+              style={{position:"relative",width:"100%",aspectRatio:"1",border:`1.5px solid ${bc}`,background:bg,color:col,borderRadius:6,cursor:off?(isBlk&&!isPast?"help":"not-allowed"):"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isSel||isBlk?700:400,padding:0}}>
+              {day}{isBlk&&<span style={{position:"absolute",left:0,right:0,bottom:1,fontSize:8.5,lineHeight:1,fontWeight:700}}>ปิด</span>}
+            </button>;
           }}/>
+        {blkInfo&&<div role="status" style={{marginTop:10,background:"#FEF2F2",border:"1px solid #FECACA",color:"#991B1B",borderRadius:10,padding:"8px 12px",fontSize:13,fontWeight:600}}>🚫 {blkInfo} — จองวันนี้ไม่ได้</div>}
+        {monthBlocked.length>0&&(
+          <div style={{marginTop:12,borderTop:"1px dashed var(--BD)",paddingTop:10}}>
+            <div style={{fontSize:12.5,fontWeight:700,color:"#991B1B",marginBottom:6}}>🚫 วันปิดทำการเดือนนี้</div>
+            <div style={{display:"flex",flexDirection:"column",gap:4}}>
+              {monthBlocked.map(b=>(
+                <div key={b.date} style={{display:"flex",gap:8,fontSize:12.5,alignItems:"baseline"}}>
+                  <span style={{fontWeight:700,color:"#B91C1C",minWidth:84,flexShrink:0}}>{fmtDate(b.date)}</span>
+                  <span style={{color:"var(--T)"}}>{b.reason||"ปิดทำการ"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:16}}>
           <button onClick={()=>setStep(1)} className="btn bx">← ย้อนกลับ</button>
           <button onClick={()=>setStep(3)} disabled={!selDate} className="btn bp">ถัดไป: เลือกคาบ →</button>
@@ -2474,7 +2511,11 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const [strMsg, setStrMsg] = useState("");
   const [bdCalY, setBDCalY] = useState(new Date().getFullYear());
   const [bdCalM, setBDCalM] = useState(new Date().getMonth());
-  const [blocked, setBlocked] = useState([...blockedDates]);
+  const [blocked, setBlocked] = useState(()=>normBlocked(blockedDates));
+  const [bdReason, setBdReason] = useState(BLOCK_REASONS[0]);
+  const [bdFrom, setBdFrom] = useState("");
+  const [bdTo, setBdTo] = useState("");
+  const [bdMsg, setBdMsg] = useState("");
   const [bdSaving, setBdSaving] = useState(false);
 
   const supAdmins = users.filter(u=>isAdminUser(u)&&u.approved);
@@ -2594,8 +2635,22 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const updateDomain = (did,val) => setStr(prev=>prev.map(d=>d.id===did?{...d,name:val}:d));
   const removeDomain = (did) => { if(!confirm("ลบหมวดหมู่นี้?")) return; setStr(prev=>prev.filter(d=>d.id!==did)); };
   const saveStructure = async () => { setStrSaving(true); await onSaveStructure(str); setStrMsg("✅ บันทึกโครงสร้างเรียบร้อยแล้ว"); setTimeout(()=>setStrMsg(""),3000); setStrSaving(false); };
-  const toggleBlocked = (ds) => setBlocked(prev=>prev.includes(ds)?prev.filter(d=>d!==ds):[...prev,ds]);
-  const saveBlocked = async () => { setBdSaving(true); await onSaveBlocked(blocked); setBdSaving(false); };
+  const blockedSet = Object.fromEntries(blocked.map(b=>[b.date,b.reason]));
+  const toggleBlocked = (ds) => { setBdMsg(""); setBlocked(prev=>prev.some(b=>b.date===ds)?prev.filter(b=>b.date!==ds):normBlocked([...prev,{date:ds,reason:bdReason.trim()}])); };
+  const setBlockedReason = (ds,reason) => setBlocked(prev=>prev.map(b=>b.date===ds?{...b,reason}:b));
+  // เพิ่มเป็นช่วง: เฉพาะวันจันทร์–ศุกร์ (เสาร์–อาทิตย์ปิดอยู่แล้ว) วันที่มีอยู่แล้วจะเปลี่ยนสาเหตุเป็นอันใหม่
+  const addBlockedRange = () => {
+    if(!bdFrom){ setBdMsg("⚠️ กรุณาเลือกวันเริ่มต้น"); return; }
+    const to = bdTo||bdFrom;
+    if(to<bdFrom){ setBdMsg("⚠️ วันสิ้นสุดต้องไม่ก่อนวันเริ่มต้น"); return; }
+    const days=[]; const d=new Date(`${bdFrom}T00:00:00`);
+    while(days.length<200){ const ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; if(ds>to) break; if(isSchoolDay(ds)) days.push(ds); d.setDate(d.getDate()+1); }
+    if(!days.length){ setBdMsg("⚠️ ช่วงที่เลือกไม่มีวันจันทร์–ศุกร์"); return; }
+    setBlocked(prev=>normBlocked([...prev.filter(b=>!days.includes(b.date)),...days.map(ds=>({date:ds,reason:bdReason.trim()}))]));
+    setBdMsg(`✅ เพิ่ม ${days.length} วัน — กด "บันทึกวันปิดทำการ" เพื่อยืนยัน`);
+    setBdFrom(""); setBdTo("");
+  };
+  const saveBlocked = async () => { setBdSaving(true); await onSaveBlocked(blocked); setBdSaving(false); setBdMsg("✅ บันทึกแล้ว ครูจะเห็นในปฏิทินจองทันที"); };
 
   return(
     <div>
@@ -2860,29 +2915,50 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
       {tab==="blocked"&&(
         <div className="g2" style={{alignItems:"start"}}>
           <div className="card">
+            <h4 style={{fontWeight:700,fontSize:14,marginBottom:4}}>1) เลือกสาเหตุ</h4>
+            <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
+              {BLOCK_REASONS.map(r=>(
+                <button key={r} type="button" onClick={()=>setBdReason(r)}
+                  style={{padding:"4px 11px",borderRadius:99,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-th)",border:`1.5px solid ${bdReason===r?"#DC2626":"var(--BD)"}`,background:bdReason===r?"#FEE2E2":"var(--W)",color:bdReason===r?"#991B1B":"var(--T)"}}>{r}</button>
+              ))}
+            </div>
+            <input className="inp" value={bdReason} maxLength={120} onChange={e=>setBdReason(e.target.value)} placeholder="หรือพิมพ์สาเหตุเอง เช่น วันพ่อแห่งชาติ, กีฬาสี" aria-label="สาเหตุที่ปิดทำการ"/>
+            <h4 style={{fontWeight:700,fontSize:14,margin:"16px 0 4px"}}>2) คลิกวันในปฏิทิน</h4>
+            <p style={{fontSize:12,color:"var(--TS)",marginBottom:10}}>คลิกวันที่ยังไม่ปิด = ปิดด้วยสาเหตุข้างบน · คลิกวันที่ปิดอยู่ = ยกเลิก</p>
             <MiniCal year={bdCalY} month={bdCalM}
               onPrev={()=>{if(bdCalM===0){setBDCalY(y=>y-1);setBDCalM(11);}else setBDCalM(m=>m-1);}}
               onNext={()=>{if(bdCalM===11){setBDCalY(y=>y+1);setBDCalM(0);}else setBDCalM(m=>m+1);}}
               renderCell={(day,ds)=>{
-                const isBlk=blocked.includes(ds);
-                return <button key={ds} onClick={()=>toggleBlocked(ds)}
-                  style={{width:"100%",aspectRatio:"1",border:`1.5px solid ${isBlk?"#EF4444":"var(--BD)"}`,background:isBlk?"#FEE2E2":"var(--W)",color:isBlk?"#991B1B":"var(--T)",borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isBlk?700:400}}>{day}</button>;
+                const isBlk=ds in blockedSet;
+                return <button key={ds} onClick={()=>toggleBlocked(ds)} title={isBlk?(blockedSet[ds]||"ปิดทำการ"):undefined}
+                  style={{position:"relative",width:"100%",aspectRatio:"1",border:`1.5px solid ${isBlk?"#EF4444":"var(--BD)"}`,background:isBlk?"#FEE2E2":isSchoolDay(ds)?"var(--W)":"#F9FAFB",color:isBlk?"#991B1B":isSchoolDay(ds)?"var(--T)":"#CBD5E1",borderRadius:6,cursor:"pointer",fontSize:12,fontFamily:"var(--font-th)",fontWeight:isBlk?700:400,padding:0}}>
+                  {day}{isBlk&&<span style={{position:"absolute",left:0,right:0,bottom:1,fontSize:8.5,lineHeight:1}}>ปิด</span>}
+                </button>;
               }}/>
+            <h4 style={{fontWeight:700,fontSize:14,margin:"16px 0 6px"}}>หรือเพิ่มเป็นช่วงวันที่</h4>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
+              <div className="frow" style={{marginBottom:0,flex:"1 1 130px"}}><label className="flbl">ตั้งแต่</label><input type="date" className="inp" value={bdFrom} onChange={e=>setBdFrom(e.target.value)}/></div>
+              <div className="frow" style={{marginBottom:0,flex:"1 1 130px"}}><label className="flbl">ถึง (ไม่ใส่ = วันเดียว)</label><input type="date" className="inp" value={bdTo} min={bdFrom||undefined} onChange={e=>setBdTo(e.target.value)}/></div>
+              <button type="button" onClick={addBlockedRange} className="btn bx" style={{flex:"1 1 100%"}}>➕ เพิ่มช่วงนี้ ({bdReason||"ไม่ระบุสาเหตุ"})</button>
+            </div>
           </div>
           <div className="card">
-            <h4 style={{fontWeight:700,fontSize:14,marginBottom:10,color:"var(--R)"}}>🚫 วันที่ปิดทำการ ({blocked.length})</h4>
-            {blocked.length===0?<p style={{color:"#D1D5DB",fontSize:13}}>ยังไม่มีวันที่กำหนด</p>:(
-              <div style={{display:"flex",flexDirection:"column",gap:6}}>
-                {[...blocked].sort().map(d=>(
-                  <div key={d} style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:"#FEE2E2",borderRadius:6,padding:"8px 12px"}}>
-                    <span style={{fontWeight:600,color:"#991B1B",fontSize:13}}>{fmtDate(d)}</span>
-                    <button onClick={()=>toggleBlocked(d)} style={{background:"none",border:"none",cursor:"pointer",color:"#EF4444",fontSize:16}}>✕</button>
+            <h4 style={{fontWeight:700,fontSize:14,marginBottom:4,color:"var(--R)"}}>🚫 วันที่ปิดทำการ ({blocked.length})</h4>
+            <p style={{fontSize:12,color:"var(--TS)",marginBottom:10}}>แก้สาเหตุได้ในช่องของแต่ละวัน · ครูจะเห็นวันและสาเหตุในปฏิทินจองเวลา</p>
+            {blocked.length===0?<p style={{color:"#9CA3AF",fontSize:13}}>ยังไม่มีวันที่กำหนด</p>:(
+              <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:460,overflowY:"auto"}}>
+                {blocked.map(b=>(
+                  <div key={b.date} style={{display:"flex",alignItems:"center",gap:8,background:b.date<today()?"#F8FAFC":"#FEF2F2",borderRadius:8,padding:"6px 8px 6px 12px",opacity:b.date<today()?.7:1}}>
+                    <span style={{fontWeight:700,color:"#991B1B",fontSize:13,minWidth:88,flexShrink:0}}>{fmtDate(b.date)}</span>
+                    <input className="inp" value={b.reason} maxLength={120} onChange={e=>setBlockedReason(b.date,e.target.value)} placeholder="สาเหตุ" aria-label={`สาเหตุวันที่ ${fmtDate(b.date)}`} style={{padding:"6px 10px",fontSize:13,flex:1,minWidth:0}}/>
+                    <button onClick={()=>toggleBlocked(b.date)} aria-label={`ยกเลิกวันปิด ${fmtDate(b.date)}`} style={{background:"none",border:"none",cursor:"pointer",color:"#EF4444",fontSize:16,flexShrink:0}}>✕</button>
                   </div>
                 ))}
               </div>
             )}
+            {bdMsg&&<div style={{fontSize:13,fontWeight:600,marginTop:10,color:bdMsg.startsWith("⚠️")?"#B45309":"var(--G)"}}>{bdMsg}</div>}
             <button onClick={saveBlocked} disabled={bdSaving} className="btn br" style={{marginTop:14,width:"100%"}}>
-              {bdSaving?"กำลังบันทึก...":"💾 บันทึกวันหยุด"}
+              {bdSaving?"กำลังบันทึก...":"💾 บันทึกวันปิดทำการ"}
             </button>
           </div>
         </div>
@@ -3385,7 +3461,7 @@ export default function App() {
         const [s,st,bd,td,te] = await Promise.all([fsGet("settings"),fsGet("structure"),fsGet("blockedDates"),fsGet("timetable"),fsGet("timetableExceptions")]);
         if(s)  setSettings(s);
         if(st) setStructure(st);
-        if(bd) setBlockedDates(bd);
+        if(bd) setBlockedDates(normBlocked(bd));
         if(td) setTtDoc(td);
         if(Array.isArray(te)) setTtExc(te);
       } catch(e){ console.error(e); }
@@ -3430,7 +3506,7 @@ export default function App() {
   const deleteBooking = async (id) => await deleteDoc(bkRef(id));
   const saveSettings  = async (s)  => { setSettings(s); await fsSet("settings",s); };
   const saveStructure = async (st) => { setStructure(st); await fsSet("structure",st); };
-  const saveBlocked   = async (bd) => { setBlockedDates(bd); await fsSet("blockedDates",bd); };
+  const saveBlocked   = async (bd) => { const v=normBlocked(bd); setBlockedDates(v); await fsSet("blockedDates",v); };
   const saveTimetable = async (td) => { setTtDoc(td); await fsSet("timetable",td); };
   const saveTtExc     = async (te) => { setTtExc(te); await fsSet("timetableExceptions",te); };
   const tt = useMemo(()=>makeTT(ttDoc,settings.timetableMap,ttExc),[ttDoc,settings.timetableMap,ttExc]);
