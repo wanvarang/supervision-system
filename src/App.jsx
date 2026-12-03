@@ -977,6 +977,9 @@ function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,extP
                         <div className="home-up-name">{b.teacherName}</div>
                         <div className="home-up-sub">{[b.subject,c.cls&&`${c.cls}${c.room?` ห้อง ${c.room}`:""}`].filter(Boolean).join(" · ")}</div>
                         <div className="home-up-sub">{b.date===td?"วันนี้ · ":""}{t.period}{t.range?` (${t.range})`:""}</div>
+                        {committeeOf(b).length>0&&<div className="home-up-sub" style={{marginTop:2,whiteSpace:"normal"}}>👥 กรรมการ: {committeeOf(b).map((e,i)=>(
+                          <span key={e.id}>{i>0&&", "}<span style={e.id===me?{fontWeight:700,color:"var(--P)"}:undefined}>{e.name||"—"}</span>{e.submitted&&<span title="ประเมินแล้ว" style={{color:"#16A34A"}}> ✓</span>}</span>
+                        ))}</div>}
                       </div>
                       {role&&<span className={`home-tag${b.teacherId===me?" self":""}`}>{role}</span>}
                     </div>
