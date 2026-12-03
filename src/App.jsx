@@ -2752,7 +2752,58 @@ ${!isTeacher ? `
   );
 }
 
-function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
+// แอดมินดูว่าใครถูกจุ่มเป็นกรรมการท่านที่ 3 ไปแล้วในภาคเรียนที่เลือก และใครยังเหลือ
+function DrawStatusPanel({settings,users,bookings}){
+  const terms=sortTerms(settings.terms);
+  const [termId,setTermId]=useState(()=>(termOfDate(today(),terms)||terms[0]||{}).id||"");
+  const term=terms.find(t=>t.id===termId)||null;
+  const uname=id=>users.find(u=>u.id===id)?.name||"(ไม่พบผู้ใช้)";
+  const rows=[];
+  bookings.filter(b=>inTerm(b,term)).forEach(b=>{
+    const id=b.drawnId||(b.teacher2Drawn!==false?b.teacher2Id:"");
+    if(id) rows.push({id,b,changed:!!b.drawnId&&b.drawnId!==b.teacher2Id});
+  });
+  rows.sort((a,b)=>a.b.date.localeCompare(b.b.date));
+  const drawnSet=new Set(rows.map(r=>r.id));
+  const teachers=users.filter(u=>u.role==="teacher"&&u.approved);
+  const remaining=teachers.filter(u=>!drawnSet.has(u.id)).sort((a,b)=>(a.subjectGroup||"").localeCompare(b.subjectGroup||"")||(a.name||"").localeCompare(b.name||"","th"));
+  const dupIds=new Set(rows.filter((r,i)=>rows.findIndex(x=>x.id===r.id)!==i).map(r=>r.id));
+  return(
+    <div style={{maxWidth:900}}>
+      <div className="card" style={{marginBottom:14}}>
+        <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>🎲 สถานะการจุ่มกรรมการท่านที่ 3</h3>
+        <p style={{fontSize:13,color:"var(--TS)",marginBottom:12}}>คนที่ถูกจุ่มแล้วจะไม่อยู่ในกล่องจุ่มอีกตลอดภาคเรียน</p>
+        <select className="inp" style={{maxWidth:320}} value={termId} onChange={e=>setTermId(e.target.value)}>
+          {terms.map(t=><option key={t.id} value={t.id}>{termLabel(t)}</option>)}
+          {!terms.length&&<option value="">ทุกภาคเรียน</option>}
+        </select>
+        <div style={{marginTop:10,fontSize:13,fontWeight:700}}>ถูกจุ่มแล้ว {drawnSet.size} คน · เหลือ {remaining.length} จากครูทั้งหมด {teachers.length} คน</div>
+        {dupIds.size>0&&<div style={{marginTop:6,color:"var(--R,#B91C1C)",fontSize:13,fontWeight:700}}>⚠️ มี {dupIds.size} คนถูกจุ่มซ้ำ (แถวที่ไฮไลต์สีแดง)</div>}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))",gap:14}}>
+        <div className="card">
+          <h4 style={{fontWeight:700,marginBottom:10}}>✅ ถูกจุ่มแล้ว ({rows.length} รายการ)</h4>
+          {!rows.length&&<div style={{color:"var(--TS)",fontSize:13}}>ยังไม่มี</div>}
+          {rows.map(({id,b,changed})=>(
+            <div key={b.id} style={{padding:"7px 8px",borderRadius:8,marginBottom:4,fontSize:13,background:dupIds.has(id)?"#FEE2E2":"var(--BG,#F8FAFC)"}}>
+              <b>{uname(id)}</b>{changed&&<span style={{color:"#92400E"}}> (แอดมินเปลี่ยนเป็น {uname(b.teacher2Id)} แล้ว)</span>}
+              <div style={{color:"var(--TS)",fontSize:12}}>{b.date} คาบ {b.time} · ผู้จอง: {uname(b.teacherId)}</div>
+            </div>
+          ))}
+        </div>
+        <div className="card">
+          <h4 style={{fontWeight:700,marginBottom:10}}>🎯 ยังเหลือในกล่อง ({remaining.length} คน)</h4>
+          {!remaining.length&&<div style={{color:"var(--TS)",fontSize:13}}>ถูกจุ่มครบทุกคนแล้ว</div>}
+          {remaining.map(u=>(
+            <div key={u.id} style={{padding:"5px 8px",fontSize:13}}>{u.name}<span style={{color:"var(--TS)",fontSize:12}}> · {u.subjectGroup||"-"}</span></div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
   const [tab, setTab] = useState("general");
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
@@ -2935,7 +2986,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div className="tabs-scroll" role="tablist">
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["draw","🎲 การจุ่มกรรมการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -3224,6 +3275,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
           <button onClick={saveExperts} disabled={exSaving||!exDirty} className="btn bp" style={{marginTop:14}}>💾 {exSaving?"กำลังบันทึก...":"บันทึกการแก้ไข"}</button>
         </div>
       )}
+      {tab==="draw"&&<DrawStatusPanel settings={settings} users={users} bookings={bookings}/>}
       {tab==="blocked"&&(
         <div className="g2" style={{alignItems:"start"}}>
           <div className="card">
@@ -3939,7 +3991,7 @@ export default function App() {
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
-          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
+          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
           {curPage==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
