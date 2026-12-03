@@ -202,11 +202,17 @@ const calcAvgScore = (b,str) => {
 const splitClassRoom = s => { const m=(s||"").match(/^(.*?)\s*\((?:ห้อง\s*)?(.*)\)\s*$/); return m?{cls:m[1].trim(),room:m[2].trim()}:{cls:s||"",room:""}; };
 // "08:20 - 09:10\n(คาบที่ 1)" → {period:"คาบที่ 1", range:"08:20 - 09:10"}
 const splitTime = t => { const [range="",p=""]=(t||"").split("\n"); return {period:p.replace(/[()]/g,"").trim(), range:range.trim()}; };
+// ── ผู้ทรงคุณวุฒิ (บุคคลภายนอก): ไม่มีบัญชีผู้ใช้ เก็บรายชื่อใน settings.externalExperts [{id:"ext_…", name, position}]
+//    ผู้ดูแลระบบใส่แทนกรรมการท่านใดก็ได้ในรายการจอง และกรอกคะแนนแทน — คะแนนเฉลี่ยรวมเท่ากับกรรมการคนอื่น
+const EXT_PREFIX = "ext_";
+const isExtId = id => typeof id==="string" && id.startsWith(EXT_PREFIX);
+const extName = e => `${e.name} (ผู้ทรงคุณวุฒิ)`;
+const extPendingOf = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(id=>isExtId(id)&&!b.evals?.[id]?.submitted);
 const committeeOf = b => [
   {id:b.adminId,   name:b.adminName,   tag:"ผู้บริหาร"},
   {id:b.teacher1Id,name:b.teacher1Name,tag:"กลุ่มสาระ"},
   {id:b.teacher2Id,name:b.teacher2Name,tag:"ครูต่างกลุ่มสาระ"},
-].filter(e=>e.id).map(e=>({...e,submitted:!!b.evals?.[e.id]?.submitted}));
+].filter(e=>e.id).map(e=>({...e,tag:isExtId(e.id)?"ผู้ทรงคุณวุฒิ":e.tag,submitted:!!b.evals?.[e.id]?.submitted}));
 const evalIds        = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(Boolean);
 const submittedCount = b => evalIds(b).filter(id=>b.evals?.[id]?.submitted).length;
 const isFullyEval    = b => { const ids=evalIds(b); return ids.length>0&&ids.every(id=>b.evals?.[id]?.submitted); };
@@ -866,7 +872,7 @@ const NAV_TINT = {
 };
 const greetingOf = h => h<11?"สวัสดีตอนเช้า":h<13?"สวัสดีตอนกลางวัน":h<16?"สวัสดีตอนบ่าย":h<19?"สวัสดีตอนเย็น":"สวัสดีตอนค่ำ";
 
-function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,resetCount,clock,onGo}){
+function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,extPendingCount=0,resetCount,clock,onGo}){
   const me = currentUser.id;
   const isStaff = hasRole(currentUser,"sysadmin")||hasRole(currentUser,"admin");
   const isTeacher = hasRole(currentUser,"teacher");
@@ -893,6 +899,7 @@ function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,rese
 
   const alerts = [];
   if(pendingCount>0) alerts.push({icon:"📝",text:`มีแบบประเมินรอคุณกรอก ${pendingCount} รายการ`,cta:"ไปประเมิน",go:"evaluate",tone:"warn"});
+  if(extPendingCount>0) alerts.push({icon:"🎓",text:`มีคะแนนผู้ทรงคุณวุฒิรอกรอกแทน ${extPendingCount} รายการ`,cta:"กรอกแทน",go:"evaluate",tone:"info"});
   if(resetCount>0) alerts.push({icon:"🔑",text:`มีคำขอรีเซ็ตรหัสผ่าน ${resetCount} รายการ`,cta:"จัดการ",go:"users",tone:"danger"});
   if(isTeacher&&mine.length===0&&navItems.some(n=>n[0]==="booking")) alerts.push({icon:"📅",text:"คุณยังไม่ได้จองเวลารับการนิเทศในภาคเรียนนี้",cta:"จองเวลา",go:"booking",tone:"info"});
 
@@ -976,7 +983,7 @@ function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,rese
           <div className="home-tiles">
             {tiles.map(([id,icon,lb])=>{
               const [bg,fg]=NAV_TINT[id]||["#F1F5F9","#334155"];
-              const badge = id==="evaluate"?pendingCount:id==="users"?resetCount:0;
+              const badge = id==="evaluate"?pendingCount+extPendingCount:id==="users"?resetCount:0;
               return (
                 <button key={id} className="home-tile" onClick={()=>onGo(id)}>
                   <span className="home-tile-ic" style={{background:bg,color:fg}}>{icon}{badge>0&&<span className="home-tile-badge">{badge}</span>}</span>
@@ -1268,6 +1275,8 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
   const myQueue = mine(bookings);
   const overview = isSys ? bookings.filter(b=>!myQueue.includes(b)).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time)) : [];
 
+  // ผู้ดูแลระบบกรอกคะแนนแทนผู้ทรงคุณวุฒิ
+  const proxyQueue = isSys ? bookings.flatMap(b=>extPendingOf(b).map(id=>({b,id}))).sort((x,y)=>x.b.date.localeCompare(y.b.date)||x.b.time.localeCompare(y.b.time)) : [];
   const pending = [...myQueue].filter(b=>!b.evals?.[currentUser.id]?.submitted);
   const done    = [...myQueue].filter(b=> b.evals?.[currentUser.id]?.submitted).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time));
   // รายการค้างประเมินในภาคเรียนอื่น (แจ้งเตือนไว้ไม่ให้ตกหล่น)
@@ -1305,16 +1314,20 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
     if(selected&&selected.date>today()){setMsg({t:"e",s:"ยังไม่ถึงวันนิเทศ ไม่สามารถกรอกแบบประเมินได้"});return;}
     const total = calcTotal();
     if(total.total===0){setMsg({t:"e",s:"กรุณากรอกคะแนนอย่างน้อย 1 รายการ"});return;}
+    const proxy = isSys && isExtId(viewAs);
+    const evaluatorId = proxy ? viewAs : currentUser.id;
+    const evaluatorName = proxy ? (evalStatusList(selected).find(e=>e.id===viewAs)?.name||"ผู้ทรงคุณวุฒิ") : currentUser.displayName;
     setSaving(true);
     try {
       const updated = {
         ...selected,
         evals:{
           ...selected.evals,
-          [currentUser.id]:{
+          [evaluatorId]:{
             scores,strengthComments,improveComments,submitted:true,
-            evaluatorName:currentUser.displayName,
-            submittedAt:new Date().toISOString()
+            evaluatorName,
+            submittedAt:new Date().toISOString(),
+            ...(proxy?{enteredBy:currentUser.displayName,enteredById:currentUser.id}:{})
           }
         }
       };
@@ -1326,10 +1339,11 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
   };
 
    if(selected){
-    const viewingOther = viewAs!==currentUser.id;
+    const proxy = isSys && isExtId(viewAs);          // กรอกแทนผู้ทรงคุณวุฒิ (แก้ไขได้แม้ส่งแล้ว)
+    const viewingOther = viewAs!==currentUser.id && !proxy;
     const already = selected.evals?.[viewAs]?.submitted;
     const notYetDue = !viewingOther && !already && selected.date>today();
-    const locked = viewingOther||already||notYetDue;
+    const locked = viewingOther||(already&&!proxy)||notYetDue;
     const viewName = evalStatusList(selected).find(e=>e.id===viewAs)?.name||selected.evals?.[viewAs]?.evaluatorName||"";
     const tot = calcTotal();
     const g = gradeOf(tot.pct);
@@ -1338,11 +1352,12 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
         <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
           <button onClick={()=>setSelected(null)} className="btn bo" style={{padding:"8px 14px"}}>← กลับ</button>
           <div>
-            <h2 style={{fontWeight:800,fontSize:18,color:"var(--P)"}}>{viewingOther?`🔍 ผลการประเมินโดย ${viewName}`:"📝 แบบประเมินการนิเทศ"}</h2>
+            <h2 style={{fontWeight:800,fontSize:18,color:"var(--P)"}}>{proxy?`🎓 กรอกแทน ${viewName}`:viewingOther?`🔍 ผลการประเมินโดย ${viewName}`:"📝 แบบประเมินการนิเทศ"}</h2>
             <p style={{color:"var(--TS)",fontSize:13}}>{selected.teacherName} — {selected.subject} ({selected.classRoom}) — {fmtDate(selected.date)} {selected.time}</p>
           </div>
         </div>
                 {msg&&<div style={{padding:"12px 16px",borderRadius:8,marginBottom:14,fontWeight:600,fontSize:14,background:msg.t==="s"?"#D1FAE5":"#FEE2E2",color:msg.t==="s"?"#065F46":"#991B1B"}}>{msg.s}</div>}
+        {proxy&&<div style={{padding:"12px 16px",borderRadius:8,marginBottom:14,fontWeight:600,fontSize:13.5,background:"#F5F3FF",color:"#5B21B6",border:"1px solid #DDD6FE"}}>🎓 คุณกำลังกรอกคะแนนแทนผู้ทรงคุณวุฒิ — คะแนนนับเป็นของ {viewName} และเฉลี่ยรวมกับกรรมการท่านอื่น{already&&selected.evals?.[viewAs]?.enteredBy?` · กรอกล่าสุดโดย ${selected.evals[viewAs].enteredBy}`:""}</div>}
         {notYetDue&&<div style={{padding:"12px 16px",borderRadius:8,marginBottom:14,fontWeight:600,fontSize:14,background:"#FEF3C7",color:"#92400E"}}>⏳ ยังไม่ถึงวันนิเทศ ({fmtDate(selected.date)}) ยังไม่สามารถกรอกแบบประเมินได้</div>}
         
         <div className="card" style={{marginBottom:16,background:"linear-gradient(135deg,#EEF2FF,#F0FDF4)",border:"1px solid #C7D2FE"}}>
@@ -1396,9 +1411,9 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
           </div>
         </div>
                 {!locked&&<button onClick={submitEval} disabled={saving} className="btn bg" style={{width:"100%",padding:"13px",fontSize:15}}>
-          {saving?"กำลังบันทึก...":"💾 ยืนยันส่งผลการประเมิน"}
+          {saving?"กำลังบันทึก...":proxy&&already?"💾 บันทึกการแก้ไขคะแนน":proxy?"💾 บันทึกคะแนนแทนผู้ทรงคุณวุฒิ":"💾 ยืนยันส่งผลการประเมิน"}
         </button>}
-        {already&&<div style={{textAlign:"center",padding:12,color:"#065F46",fontWeight:700,fontSize:14,background:"#D1FAE5",borderRadius:8}}>✅ {viewingOther?`${viewName} ส่งผลการประเมินแล้ว`:"ส่งผลการประเมินแล้ว (ไม่สามารถแก้ไขได้)"}</div>}
+        {already&&!proxy&&<div style={{textAlign:"center",padding:12,color:"#065F46",fontWeight:700,fontSize:14,background:"#D1FAE5",borderRadius:8}}>✅ {viewingOther?`${viewName} ส่งผลการประเมินแล้ว`:"ส่งผลการประเมินแล้ว (ไม่สามารถแก้ไขได้)"}</div>}
         {notYetDue&&<div style={{textAlign:"center",padding:12,color:"#92400E",fontWeight:700,fontSize:14,background:"#FEF3C7",borderRadius:8}}>⏳ ยังไม่ถึงวันนิเทศ ไม่สามารถกรอกแบบประเมินได้</div>}
       </div>
     );
@@ -1413,6 +1428,29 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
           {onTermChange&&otherPendingTerms.map(t=>(
             <button key={t.id} onClick={()=>onTermChange(t.id)} className="btn bx" style={{padding:"4px 10px",fontSize:12}}>ดู{termLabel(t)}</button>
           ))}
+        </div>
+      )}
+      {proxyQueue.length>0&&(
+        <div style={{marginBottom:24}}>
+          <h3 style={{fontWeight:700,color:"#6D28D9",marginBottom:4,fontSize:15}}>🎓 รอกรอกคะแนนแทนผู้ทรงคุณวุฒิ ({proxyQueue.length})</h3>
+          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>นำคะแนนจากแบบประเมินของผู้ทรงคุณวุฒิมากรอกในระบบ</p>
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {proxyQueue.map(({b,id})=>{
+              const ex=evalStatusList(b).find(e=>e.id===id);
+              const due=b.date<=today();
+              return (
+                <div key={b.id+id} className="card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"14px 16px",borderLeft:"4px solid #8B5CF6"}}>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <div style={{fontWeight:700,fontSize:15}}>{b.teacherName}</div>
+                    <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.subject} · {b.classRoom} · {fmtDate(b.date)} {b.time}</div>
+                    <div style={{fontSize:12,color:"#6D28D9",fontWeight:700,marginTop:4}}>🎓 {ex?.name}</div>
+                  </div>
+                  <button onClick={()=>openEval(b,id)} className="btn" disabled={!due} title={due?undefined:"ยังไม่ถึงวันนิเทศ"}
+                    style={{padding:"10px 18px",background:"#7C3AED",color:"#fff"}}>{due?"กรอกแทน →":`รอวันที่ ${fmtDate(b.date)}`}</button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
       {pending.length>0&&(
@@ -1459,7 +1497,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
       {overview.length>0&&(
         <div style={{marginTop:(pending.length||done.length)?24:0}}>
           <h3 style={{fontWeight:700,color:"var(--P)",marginBottom:4,fontSize:15}}>🔍 ผลการประเมินทั้งหมด ({overview.length})</h3>
-          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>ผู้ดูแลระบบดูผลได้อย่างเดียว — กดชื่อกรรมการที่ส่งผลแล้วเพื่อดูคะแนนและข้อเสนอแนะ</p>
+          <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10}}>ผู้ดูแลระบบดูผลได้อย่างเดียว — กดชื่อกรรมการที่ส่งผลแล้วเพื่อดูคะแนนและข้อเสนอแนะ (ยกเว้น 🎓 ผู้ทรงคุณวุฒิ ที่กรอก/แก้คะแนนแทนได้)</p>
           <div style={{display:"flex",flexDirection:"column",gap:6}}>
             {overview.map(b=>{
               const avg=calcAvgScore(b,structure), list=evalStatusList(b), full=isFullyEval(b);
@@ -1469,12 +1507,14 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
                     <div style={{fontWeight:700,fontSize:14}}>{b.teacherName} — {b.subject}</div>
                     <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.classRoom} · {fmtDate(b.date)} {b.time}{termTag(b)&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:10,padding:"1px 8px"}}>📆 {termTag(b)}</span>}</div>
                     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
-                      {list.map(e=>(
-                        <button key={e.id} disabled={!e.submitted} onClick={()=>openEval(b,e.id)}
-                          style={{fontSize:11.5,fontWeight:700,borderRadius:12,padding:"3px 10px",fontFamily:"var(--font-th)",border:"none",cursor:e.submitted?"pointer":"default",background:e.submitted?"#D1FAE5":"#F3F4F6",color:e.submitted?"#065F46":"#6B7280"}}>
-                          {e.submitted?"✅":"⏳"} {e.name}
-                        </button>
-                      ))}
+                      {list.map(e=>{
+                        const ext=isExtId(e.id), can=e.submitted||(ext&&b.date<=today());
+                        return (
+                        <button key={e.id} disabled={!can} onClick={()=>openEval(b,e.id)} title={ext&&!e.submitted?"กรอกคะแนนแทนผู้ทรงคุณวุฒิ":undefined}
+                          style={{fontSize:11.5,fontWeight:700,borderRadius:12,padding:"3px 10px",fontFamily:"var(--font-th)",border:ext&&!e.submitted?"1px dashed #8B5CF6":"none",cursor:can?"pointer":"default",background:e.submitted?"#D1FAE5":ext?"#F5F3FF":"#F3F4F6",color:e.submitted?"#065F46":ext?"#6D28D9":"#6B7280"}}>
+                          {e.submitted?"✅":ext?"🎓":"⏳"} {e.name}{ext&&!e.submitted&&b.date<=today()?" · กรอกแทน":""}
+                        </button>);
+                      })}
                     </div>
                   </div>
                   <div style={{textAlign:"right"}}>
@@ -2022,7 +2062,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 }
 
 // ─── ผู้ดูแลระบบ: เปลี่ยนกรรมการของรายการจอง ───
-function CommitteeEditModal({booking,users,bookings,onClose,onSave}){
+function CommitteeEditModal({booking,users,bookings,experts=[],onClose,onSave}){
   const [adminId,setAdminId]=useState(booking.adminId||"");
   const [t1Id,setT1Id]=useState(booking.teacher1Id||"");
   const [t2Id,setT2Id]=useState(booking.teacher2Id||"");
@@ -2032,23 +2072,24 @@ function CommitteeEditModal({booking,users,bookings,onClose,onSave}){
   const teachers=users.filter(u=>isTeacherUser(u)&&u.approved&&u.id!==booking.teacherId);
   const busy=id=>!!id&&userBusy(id,booking.date,booking.time,bookings,booking.id);
   const slots=[
-    {key:"admin",label:"① ผู้บริหาร",val:adminId,set:setAdminId,list:admins,old:booking.adminId},
-    {key:"t1",label:"② ครูกรรมการ (ในกลุ่มสาระ)",val:t1Id,set:setT1Id,list:teachers,old:booking.teacher1Id},
-    {key:"t2",label:"③ ครูกรรมการ (ต่างกลุ่มสาระ)",val:t2Id,set:setT2Id,list:teachers,old:booking.teacher2Id},
+    {key:"admin",label:"① ผู้บริหาร",val:adminId,set:setAdminId,list:admins,old:booking.adminId,oldName:booking.adminName},
+    {key:"t1",label:"② ครูกรรมการ (ในกลุ่มสาระ)",val:t1Id,set:setT1Id,list:teachers,old:booking.teacher1Id,oldName:booking.teacher1Name},
+    {key:"t2",label:"③ ครูกรรมการ (ต่างกลุ่มสาระ)",val:t2Id,set:setT2Id,list:teachers,old:booking.teacher2Id,oldName:booking.teacher2Name},
   ];
+  // ชื่อที่บันทึกลงรายการจอง: ผู้ใช้ → ชื่อบัญชี, ผู้ทรงคุณวุฒิ → "ชื่อ (ผู้ทรงคุณวุฒิ)", ถ้าถูกลบจากรายชื่อแล้วใช้ชื่อเดิมในรายการ
+  const name=id=>{ const u=users.find(x=>x.id===id); if(u) return u.displayName||""; const e=experts.find(x=>x.id===id); if(e) return extName(e); return slots.find(x=>x.old===id)?.oldName||""; };
   const changedSubmitted=slots.filter(x=>x.old&&x.old!==x.val&&booking.evals?.[x.old]?.submitted)
-    .map(x=>users.find(u=>u.id===x.old)?.displayName||booking.evals?.[x.old]?.evaluatorName||x.old);
+    .map(x=>name(x.old)||booking.evals?.[x.old]?.evaluatorName||x.old);
   const changed=slots.some(x=>(x.old||"")!==x.val);
 
   const save=async()=>{
     if(!adminId||!t1Id||!t2Id){setErr("กรุณาเลือกกรรมการให้ครบ 3 ท่าน");return;}
     if(new Set([adminId,t1Id,t2Id]).size<3){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
     const b=slots.find(x=>x.val!==x.old&&busy(x.val));
-    if(b){setErr(`${users.find(u=>u.id===b.val)?.displayName} มีภารกิจนิเทศในวัน-เวลาเดียวกันแล้ว`);return;}
+    if(b){setErr(`${name(b.val)} มีภารกิจนิเทศในวัน-เวลาเดียวกันแล้ว`);return;}
     if(changedSubmitted.length&&!window.confirm(`ผลการประเมินของ ${changedSubmitted.join(", ")} จะถูกลบ เพราะไม่ได้เป็นกรรมการแล้ว\nยืนยันการเปลี่ยนกรรมการ?`)) return;
     setSaving(true);
     try{
-      const name=id=>users.find(u=>u.id===id)?.displayName||"";
       const keep=new Set([adminId,t1Id,t2Id]);
       const evals=Object.fromEntries(Object.entries(booking.evals||{}).filter(([id])=>keep.has(id)));
       await onSave({...booking,
@@ -2086,10 +2127,22 @@ function CommitteeEditModal({booking,users,bookings,onClose,onSave}){
                       {u.displayName}{u.subjectGroup?` (${u.subjectGroup})`:""}{isBusy?" — ติดนิเทศเวลานี้":""}
                     </option>;
                   })}
+                  {(experts.length>0||isExtId(x.old))&&(
+                    <optgroup label="🎓 ผู้ทรงคุณวุฒิ (บุคคลภายนอก)">
+                      {experts.filter(e=>!others.includes(e.id)).map(e=>{
+                        const isBusy=e.id!==x.old&&busy(e.id);
+                        return <option key={e.id} value={e.id} disabled={isBusy}>{e.name}{e.position?` — ${e.position}`:""}{isBusy?" — ติดนิเทศเวลานี้":""}</option>;
+                      })}
+                      {isExtId(x.old)&&!experts.some(e=>e.id===x.old)&&!others.includes(x.old)&&<option value={x.old}>{x.oldName}</option>}
+                    </optgroup>
+                  )}
                 </select>
               </div>
             );
           })}
+          {experts.length>0
+            ? <div style={{fontSize:12,color:"#6D28D9",background:"#F5F3FF",border:"1px solid #DDD6FE",padding:"8px 12px",borderRadius:8,marginBottom:12}}>🎓 เลือกผู้ทรงคุณวุฒิแทนกรรมการท่านใดก็ได้ (อยู่ท้ายรายชื่อ) — ผู้ดูแลระบบกรอกคะแนนแทนได้ที่เมนู "ประเมิน"</div>
+            : <div style={{fontSize:12,color:"var(--TS)",marginBottom:12}}>🎓 ต้องการใส่ผู้ทรงคุณวุฒิ (บุคคลภายนอก)? เพิ่มรายชื่อได้ที่ ตั้งค่า &gt; ผู้ทรงคุณวุฒิ</div>}
           {changedSubmitted.length>0&&<div style={{fontSize:12.5,color:"#92400E",background:"#FEF3C7",border:"1px solid #FDE68A",padding:"9px 12px",borderRadius:8,marginBottom:12}}>⚠️ ผลการประเมินของ {changedSubmitted.join(", ")} จะถูกลบเมื่อบันทึก</div>}
           {err&&<div style={{color:"var(--R)",fontWeight:700,fontSize:13,marginBottom:12}}>{err}</div>}
           <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
@@ -2436,7 +2489,7 @@ ${!isTeacher ? `
         </div>
       </div>
 
-      {editing&&canManage&&<CommitteeEditModal key={editing.id} booking={bookings.find(x=>x.id===editing.id)||editing} users={users} bookings={allBookings||bookings} onClose={()=>setEditing(null)} onSave={onUpdate}/>}
+      {editing&&canManage&&<CommitteeEditModal key={editing.id} booking={bookings.find(x=>x.id===editing.id)||editing} users={users} bookings={allBookings||bookings} experts={settings.externalExperts||[]} onClose={()=>setEditing(null)} onSave={onUpdate}/>}
       {/* Detail Modal — ครูเห็นแค่ข้อเสนอแนะ ไม่เห็นชื่อ/คะแนน */}
       {detail&&(()=>{const sc=calcAvgScore(detail,structure);return(
         <div onClick={()=>setDetail(null)} style={{position:"fixed",inset:0,background:"rgba(30,58,138,.28)",backdropFilter:"blur(4px)",zIndex:500,display:"flex",alignItems:"center",justifyContent:"center",padding:16,animation:"fadeUp .2s ease-out"}}>
@@ -2519,6 +2572,22 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   const [bdFrom, setBdFrom] = useState("");
   const [bdTo, setBdTo] = useState("");
   const [bdMsg, setBdMsg] = useState("");
+  const [experts, setExperts] = useState(()=>settings.externalExperts||[]);
+  const [exName, setExName] = useState("");
+  const [exPos, setExPos] = useState("");
+  const [exMsg, setExMsg] = useState("");
+  const [exSaving, setExSaving] = useState(false);
+  const addExpert = () => {
+    const n=exName.trim(); if(!n){ setExMsg("⚠️ กรุณากรอกชื่อ-สกุล"); return; }
+    if(experts.some(e=>e.name===n)){ setExMsg("⚠️ มีชื่อนี้แล้ว"); return; }
+    setExperts(p=>[...p,{id:EXT_PREFIX+uid(),name:n.slice(0,120),position:exPos.trim().slice(0,160)}]);
+    setExName(""); setExPos(""); setExMsg("");
+  };
+  const saveExperts = async () => {
+    setExSaving(true);
+    await onSaveSettings({...settings,externalExperts:experts.map(e=>({id:e.id,name:e.name.trim(),position:(e.position||"").trim()})).filter(e=>e.name)});
+    setExSaving(false); setExMsg("✅ บันทึกแล้ว");
+  };
   const [bdSaving, setBdSaving] = useState(false);
 
   const supAdmins = users.filter(u=>isAdminUser(u)&&u.approved);
@@ -2659,7 +2728,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div className="tabs-scroll" role="tablist">
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -2913,6 +2982,38 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
           <button onClick={addDomain2} className="btn bx" style={{marginBottom:16,width:"100%",padding:"12px",border:"2px dashed #C7D2FE"}}>➕ เพิ่มหมวดหมู่ใหม่</button>
           {strMsg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{strMsg}</div>}
           <button onClick={saveStructure} disabled={strSaving} className="btn bg" style={{display:"block",width:"100%",padding:"12px",fontSize:15}}>💾 {strSaving?"กำลังบันทึก...":"บันทึกโครงสร้างเกณฑ์ประเมิน"}</button>
+        </div>
+      )}
+      {tab==="experts"&&(
+        <div className="card" style={{maxWidth:720}}>
+          <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>🎓 ผู้ทรงคุณวุฒิ (บุคคลภายนอก)</h3>
+          <p style={{fontSize:13,color:"var(--TS)",marginBottom:14,lineHeight:1.6}}>
+            ไม่มีบัญชีเข้าระบบ และไม่อยู่ในกล่องจุ่ม · ใส่แทนกรรมการท่านใดก็ได้ที่หน้า <b>สรุปผล</b> (ปุ่ม ✏️ กรรมการ)
+            · ผู้ดูแลระบบกรอกคะแนนแทนที่เมนู <b>ประเมิน</b> · คะแนนเฉลี่ยรวมเท่ากับกรรมการท่านอื่น
+          </p>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end",marginBottom:14}}>
+            <div className="frow" style={{marginBottom:0,flex:"1 1 200px"}}><label className="flbl">ชื่อ-สกุล *</label>
+              <input className="inp" value={exName} maxLength={120} onChange={e=>setExName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addExpert();}} placeholder="เช่น ดร.สมศรี ใจงาม"/></div>
+            <div className="frow" style={{marginBottom:0,flex:"1 1 200px"}}><label className="flbl">ตำแหน่ง / หน่วยงาน</label>
+              <input className="inp" value={exPos} maxLength={160} onChange={e=>setExPos(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addExpert();}} placeholder="เช่น ศึกษานิเทศก์ สพม.ลพบุรี"/></div>
+            <button type="button" onClick={addExpert} className="btn bx">➕ เพิ่ม</button>
+          </div>
+          {experts.length===0
+            ? <p style={{color:"#9CA3AF",fontSize:13,marginBottom:10}}>ยังไม่มีรายชื่อ</p>
+            : <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:4}}>
+                {experts.map(e=>(
+                  <div key={e.id} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",background:"#F5F3FF",border:"1px solid #DDD6FE",borderRadius:10,padding:"8px 10px"}}>
+                    <span style={{fontSize:18}}>🎓</span>
+                    <input className="inp" value={e.name} maxLength={120} aria-label="ชื่อ-สกุล" onChange={ev=>setExperts(p=>p.map(x=>x.id===e.id?{...x,name:ev.target.value}:x))} style={{flex:"1 1 180px",padding:"6px 10px",fontSize:13.5,fontWeight:700}}/>
+                    <input className="inp" value={e.position||""} maxLength={160} aria-label="ตำแหน่ง / หน่วยงาน" placeholder="ตำแหน่ง / หน่วยงาน" onChange={ev=>setExperts(p=>p.map(x=>x.id===e.id?{...x,position:ev.target.value}:x))} style={{flex:"1 1 180px",padding:"6px 10px",fontSize:13}}/>
+                    <button onClick={()=>{ if(window.confirm(`ลบ ${e.name} ออกจากรายชื่อ?\n(รายการนิเทศที่มีผู้ทรงคุณวุฒิท่านนี้อยู่แล้วจะยังคงชื่อและคะแนนไว้)`)) setExperts(p=>p.filter(x=>x.id!==e.id)); }}
+                      aria-label={`ลบ ${e.name}`} style={{background:"none",border:"none",cursor:"pointer",color:"#EF4444",fontSize:16}}>✕</button>
+                  </div>
+                ))}
+              </div>}
+          <p style={{fontSize:12,color:"var(--TS)",margin:"8px 0 0"}}>แก้ชื่อที่นี่จะมีผลกับการเลือกครั้งต่อไป — รายการนิเทศที่บันทึกไว้แล้วยังใช้ชื่อเดิม (เลือกใหม่ในหน้าสรุปผลเพื่ออัปเดต)</p>
+          {exMsg&&<div style={{fontSize:13,fontWeight:600,marginTop:10,color:exMsg.startsWith("⚠️")?"#B45309":"var(--G)"}}>{exMsg}</div>}
+          <button onClick={saveExperts} disabled={exSaving} className="btn bp" style={{marginTop:14}}>💾 {exSaving?"กำลังบันทึก...":"บันทึกรายชื่อผู้ทรงคุณวุฒิ"}</button>
         </div>
       )}
       {tab==="blocked"&&(
@@ -3549,6 +3650,7 @@ export default function App() {
   const activeTerm = terms.find(t=>t.id===termId)||null;
   const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
   const termPicker = <TermPicker terms={terms} value={activeTerm?activeTerm.id:""} onChange={setTermSel}/>;
+  const extPendingCount = isSysAdmin ? termBookings.filter(b=>b.date<=today()).reduce((n,b)=>n+extPendingOf(b).length,0) : 0;
   const pendingCount=currentUser?termBookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
     (b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
@@ -3594,7 +3696,7 @@ export default function App() {
             {navItems.map(([id,icon,lb])=>(
               <button key={id} className={`nav-item${curPage===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
                 <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
-                {id==="evaluate"&&pendingCount>0&&<span className="nav-badge">{pendingCount}</span>}
+                {id==="evaluate"&&pendingCount+extPendingCount>0&&<span className="nav-badge">{pendingCount+extPendingCount}</span>}
                 {id==="users"&&resetReqs.length>0&&<span className="nav-badge" title="คำขอรีเซ็ตรหัสผ่าน">🔑 {resetReqs.length}</span>}
               </button>
             ))}
@@ -3617,7 +3719,7 @@ export default function App() {
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
         {currentUser&&!currentUser.mustChangePassword&&(<div key={curPage} className="page-fade">
-          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} resetCount={resetReqs.length} clock={clock} onGo={setPage}/>}
+          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={setPage}/>}
           {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
@@ -3633,7 +3735,7 @@ export default function App() {
         <nav className="bottom-nav np" aria-label="เมนูลัด">
           {navItems.slice(0,4).map(([id,icon,lb])=>(
             <button key={id} className={curPage===id?"active":""} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
-              <span className="bn-ic">{icon}{id==="evaluate"&&pendingCount>0&&<span className="bn-badge">{pendingCount}</span>}</span>
+              <span className="bn-ic">{icon}{id==="evaluate"&&pendingCount+extPendingCount>0&&<span className="bn-badge">{pendingCount+extPendingCount}</span>}</span>
               <span className="bn-lb">{lb.split(" / ")[0]}</span>
             </button>
           ))}
