@@ -349,17 +349,6 @@ function TermPicker({terms,value,onChange}){
 // ═══════════════════════════════════════════════
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@100..900&family=Sriracha&display=swap');
-.tt-grid{width:100%;min-width:560px;border-collapse:separate;border-spacing:0;font-size:13px}
-.tt-grid th,.tt-grid td{padding:5px;border-bottom:1px solid var(--BD);text-align:center;vertical-align:middle}
-.tt-grid thead th{background:#F8FAFC;font-weight:700;padding:9px 5px;color:#1E293B}
-.tt-grid tbody th{background:#F8FAFC;font-size:12.5px;color:#1E293B;white-space:nowrap}
-.tt-grid .tt-today{background:#F0F9FF}
-.tt-grid thead th.tt-today{background:#E0F2FE;color:#0369A1}
-.tt-date{font-size:11px;color:#64748B;font-weight:400}
-.tt-closed{font-size:10.5px;color:#B91C1C;font-weight:600;margin-top:2px;white-space:normal}
-.tt-cell{border:1px solid transparent;border-radius:8px;padding:6px 4px;min-height:40px;display:flex;flex-direction:column;justify-content:center;font-weight:600;line-height:1.3}
-.tt-sub{font-size:10.5px;font-weight:400;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px;margin:0 auto}
-@media (max-width:640px){.tt-grid{min-width:0;font-size:11px}.tt-grid th,.tt-grid td{padding:3px 2px}.tt-grid thead th{padding:7px 2px}.tt-pcol{width:52px!important}.tt-grid tbody th .tt-date{font-size:9.5px}.tt-cell{padding:5px 1px;min-height:34px;border-radius:6px}.tt-sub{max-width:60px;font-size:9.5px}.tt-closed{font-size:9.5px}}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:var(--font-th);}
 button,input,select,textarea{font-family:inherit;}
@@ -864,118 +853,9 @@ function LoginPage({users,settings,onLogin}){
 
 
 // ═══════════════════════════════════════════════
-//  ตารางสอน — ครูดูตารางสอนของตัวเองรายสัปดาห์ (คาบสอน/ว่าง + คาบนิเทศ)
-//  ระบบตารางสอนฉบับเต็ม (รายวิชา/ห้อง) เป็น Google Apps Script ฝังในเว็บอื่นไม่ได้ จึงเปิดในแท็บใหม่
+//  ตารางสอน — เมนูนี้ไม่มีหน้าในระบบ แต่เปิดระบบตารางสอน (Google Apps Script) ในแท็บใหม่
 // ═══════════════════════════════════════════════
 const TIMETABLE_WEB_URL = "https://script.google.com/macros/s/AKfycby3jK0NcHmPGXZ2AU7ZEpD_7WQnVRGgLGGKUhMg6AG236wZNo7AS0D33fgRNVtPguPZ9Q/exec";
-const TH_WD = ["อาทิตย์","จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์"];
-const localYMD = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-const mondayOf = ds => { const d=new Date(`${ds}T00:00:00`); const w=d.getDay(); d.setDate(d.getDate()+(w===0?1:w===6?2:1-w)); return localYMD(d); };
-const shiftDays = (ds,n) => { const d=new Date(`${ds}T00:00:00`); d.setDate(d.getDate()+n); return localYMD(d); };
-
-function TimetablePage({currentUser,users,bookings,blockedDates=[],tt,settings}){
-  const isStaff = hasRole(currentUser,"sysadmin")||hasRole(currentUser,"admin");
-  const td = localYMD(new Date());
-  const [week,setWeek] = useState(()=>mondayOf(td));
-  const people = useMemo(()=>isStaff
-    ? users.filter(u=>u.approved&&timetableOf(u,tt)).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"))
-    : [], [isStaff,users,tt]);
-  const [selId,setSelId] = useState(currentUser.id);
-  const who = users.find(u=>u.id===selId)||currentUser;
-  const row = timetableOf(who,tt);
-  const self = who.id===currentUser.id;
-  const days = [0,1,2,3,4].map(i=>shiftDays(week,i));
-  const blk = blockedMap(blockedDates);
-  const closed = d => d in blk;
-  const url = settings?.timetableUrl||TIMETABLE_WEB_URL;
-  const weekBks = bookings.filter(b=>b.date>=days[0]&&b.date<=days[4]&&[b.teacherId,b.adminId,b.teacher1Id,b.teacher2Id].includes(who.id));
-  const bkAt = (date,time) => weekBks.find(b=>b.date===date&&b.time===time);
-  const weekly = row ? row.busy.reduce((n,x)=>n+(x||"").length,0) : 0;
-  const weekLabel = `${fmtDate(days[0])} – ${fmtDate(days[4])}`;
-
-  const cell = (date,time) => {
-    const p=periodOf(time), b=bkAt(date,time), e=exceptionAt(who,date,p,tt);
-    if(closed(date)) return {bg:"#F3F4F6",fg:"#9CA3AF",text:"—"};
-    if(b){
-      const being=b.teacherId===who.id;
-      return {bg:being?"#FEF3C7":"#EDE9FE",fg:being?"#92400E":"#5B21B6",bd:being?"#FCD34D":"#C4B5FD",
-        text:being?"🎯 รับนิเทศ":"📝 นิเทศ", sub:being?b.subject:b.teacherName, title:`${b.subject||""} · ${b.classRoom||""}`};
-    }
-    const t=teachingAt(who,date,time,tt);
-    if(t===null) return {bg:"#fff",fg:"#CBD5E1",text:"?"};
-    if(t) return {bg:"#DBEAFE",fg:"#1D4ED8",bd:"#BFDBFE",text:"📘 สอน",sub:e?`โยก${e.note?`: ${e.note}`:""}`:""};
-    return {bg:"#fff",fg:"#94A3B8",text:"ว่าง",sub:e?`โยก${e.note?`: ${e.note}`:""}`:""};
-  };
-
-  return(
-    <div>
-      <PageHeader icon="🕘" title="ตารางสอน" subtitle={`${tt?.term?`ภาคเรียนที่ ${tt.term} · `:""}คาบสอน คาบว่าง และคาบนิเทศรายสัปดาห์`}
-        right={<a href={url} target="_blank" rel="noopener noreferrer" className="btn bx" style={{background:"#fff",color:"var(--P)",textDecoration:"none",whiteSpace:"nowrap"}}>🔗 ตารางสอนฉบับเต็ม</a>}/>
-
-      <div className="card" style={{marginBottom:14,display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}}>
-        {isStaff&&(
-          <select value={selId} onChange={e=>setSelId(e.target.value)} className="inp" style={{flex:"1 1 220px",maxWidth:360}} aria-label="เลือกครู">
-            <option value={currentUser.id}>👤 ตารางของฉัน</option>
-            {people.filter(u=>u.id!==currentUser.id).map(u=><option key={u.id} value={u.id}>{u.displayName}</option>)}
-          </select>
-        )}
-        <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginLeft:isStaff?0:undefined}}>
-          <button className="btn bx" onClick={()=>setWeek(w=>shiftDays(w,-7))} aria-label="สัปดาห์ก่อน">‹</button>
-          <div style={{fontWeight:700,fontSize:14,minWidth:180,textAlign:"center"}}>{weekLabel}</div>
-          <button className="btn bx" onClick={()=>setWeek(w=>shiftDays(w,7))} aria-label="สัปดาห์ถัดไป">›</button>
-          {week!==mondayOf(td)&&<button className="btn bx" onClick={()=>setWeek(mondayOf(td))}>สัปดาห์นี้</button>}
-        </div>
-        {row&&<div style={{marginLeft:"auto",fontSize:13,color:"var(--TS)"}}>สอน <b style={{color:"var(--P)"}}>{weekly}</b> คาบ/สัปดาห์</div>}
-      </div>
-
-      {!row?(
-        <div className="card" style={{textAlign:"center",padding:"28px 18px"}}>
-          <div style={{fontSize:34,marginBottom:6}}>🗂️</div>
-          <div style={{fontWeight:700,marginBottom:6}}>{self?"ยังไม่พบตารางสอนของคุณในระบบนิเทศ":`ไม่พบตารางสอนของ ${who.displayName}`}</div>
-          <div style={{fontSize:13,color:"var(--TS)",marginBottom:14,lineHeight:1.7}}>
-            ชื่อในระบบอาจไม่ตรงกับชื่อในตารางสอน — แจ้งผู้ดูแลระบบให้จับคู่ได้ที่ ตั้งค่า &gt; ตารางสอน<br/>ระหว่างนี้ดูได้ที่ระบบตารางสอนฉบับเต็ม
-          </div>
-          <a href={url} target="_blank" rel="noopener noreferrer" className="btn bp" style={{textDecoration:"none"}}>🔗 เปิดระบบตารางสอนฉบับเต็ม</a>
-        </div>
-      ):(
-        <div className="card" style={{padding:0,overflow:"hidden"}}>
-          <div style={{overflowX:"auto"}}>
-            <table className="tt-grid">
-              <thead><tr>
-                <th className="tt-pcol" style={{width:92}}>คาบ</th>
-                {days.map(d=>(
-                  <th key={d} className={d===td?"tt-today":""} title={closed(d)?(blk[d]||"ปิดทำการ"):""}>
-                    <div>{TH_WD[weekdayOf(d)]}</div>
-                    <div className="tt-date">{fmtDate(d).split(" ").slice(0,2).join(" ")}</div>
-                    {closed(d)&&<div className="tt-closed">🚫 {blk[d]||"ปิดทำการ"}</div>}
-                  </th>
-                ))}
-              </tr></thead>
-              <tbody>
-                {TIME_SLOTS.map((time,i)=>{
-                  const {range}=splitTime(time);
-                  return <tr key={time}>
-                    <th><div style={{fontWeight:700}}>คาบ {i+1}</div><div className="tt-date">{range.replace(" - ","–")}</div></th>
-                    {days.map(d=>{ const c=cell(d,time); return(
-                      <td key={d} className={d===td?"tt-today":""} title={c.title||""}>
-                        <div className="tt-cell" style={{background:c.bg,color:c.fg,borderColor:c.bd||"transparent"}}>
-                          <div>{c.text}</div>{c.sub&&<div className="tt-sub">{c.sub}</div>}
-                        </div>
-                      </td>); })}
-                  </tr>;
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div style={{display:"flex",flexWrap:"wrap",gap:"6px 14px",padding:"10px 14px",fontSize:12,color:"var(--TS)",borderTop:"1px solid var(--BD)"}}>
-            <span>📘 มีคาบสอน</span><span>ว่าง = ไม่มีคาบ</span><span>🎯 รับการนิเทศ</span><span>📝 ไปนิเทศครูท่านอื่น</span><span>🚫 วันปิดทำการ</span>
-            <span style={{marginLeft:"auto"}}>ดูรายวิชา/ห้องเรียนได้ที่ <a href={url} target="_blank" rel="noopener noreferrer" style={{color:"var(--P)",fontWeight:700}}>ตารางสอนฉบับเต็ม ↗</a></span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ═══════════════════════════════════════════════
 //  HOME — หน้าต้อนรับหลังเข้าสู่ระบบ
@@ -986,7 +866,7 @@ const NAV_DESC = {
   summary:"ดูผล พิมพ์รายงาน ส่งออก Excel",
   evaluate:"กรอกแบบประเมินที่ได้รับมอบหมาย",
   schedule:"ตารางนิเทศตลอดภาคเรียน",
-  timetable:"ตารางสอนรายสัปดาห์ของฉัน",
+  timetable:"เปิดระบบตารางสอน (แท็บใหม่) ↗",
   users:"อนุมัติและจัดการบัญชีผู้ใช้",
   settings:"โรงเรียน ภาคเรียน แบบประเมิน",
   profile:"ข้อมูลส่วนตัวและรหัสผ่าน",
@@ -3943,6 +3823,11 @@ export default function App() {
     localStorage.setItem("sv_currentUser",JSON.stringify(u));
     setPage("home");
   };
+  // เมนู "ตารางสอน" เปิดระบบตารางสอนในแท็บใหม่ ไม่เปลี่ยนหน้าในระบบ
+  const goPage = id => {
+    if(id==="timetable"){ window.open(settings?.timetableUrl||TIMETABLE_WEB_URL,"_blank","noopener,noreferrer"); return; }
+    setPage(id);
+  };
   const handleLogout = () => { setCurrentUser(null); localStorage.removeItem("sv_currentUser"); setPage(""); setMobileMenuOpen(false); };
 
   const getNav = useCallback(()=>{
@@ -4017,7 +3902,7 @@ export default function App() {
           </div>
           <nav className="side-nav">
             {navItems.map(([id,icon,lb])=>(
-              <button key={id} className={`nav-item${curPage===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+              <button key={id} className={`nav-item${curPage===id?" active":""}`} onClick={()=>{goPage(id);setMobileMenuOpen(false);}}>
                 <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
                 {id==="evaluate"&&pendingCount+extPendingCount>0&&<span className="nav-badge">{pendingCount+extPendingCount}</span>}
                 {id==="users"&&resetReqs.length>0&&<span className="nav-badge" title="คำขอรีเซ็ตรหัสผ่าน">🔑 {resetReqs.length}</span>}
@@ -4042,12 +3927,11 @@ export default function App() {
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
         {currentUser&&!currentUser.mustChangePassword&&(<div key={curPage} className="page-fade">
-          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={setPage}/>}
+          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={goPage}/>}
           {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking} blockedDates={blockedDates} tt={tt}/>}
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
-          {curPage==="timetable"                                   &&<TimetablePage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} tt={tt} settings={settings}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
           {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
@@ -4058,7 +3942,7 @@ export default function App() {
       {currentUser&&(
         <nav className="bottom-nav np" aria-label="เมนูลัด">
           {navItems.slice(0,4).map(([id,icon,lb])=>(
-            <button key={id} className={curPage===id?"active":""} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+            <button key={id} className={curPage===id?"active":""} onClick={()=>{goPage(id);setMobileMenuOpen(false);}}>
               <span className="bn-ic">{icon}{id==="evaluate"&&pendingCount+extPendingCount>0&&<span className="bn-badge">{pendingCount+extPendingCount}</span>}</span>
               <span className="bn-lb">{lb.split(" / ")[0]}</span>
             </button>
