@@ -2155,9 +2155,189 @@ function CommitteeEditModal({booking,users,bookings,experts=[],onClose,onSave}){
   );
 }
 
-function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,term,termPicker,onUpdate,onDelete}){
+// ═══════════════════════════════════════════════
+//  ผู้ดูแลระบบลงตารางนิเทศให้ครู (กำหนดกรรมการเองครบ 3 ท่าน)
+// ═══════════════════════════════════════════════
+function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,onSave}){
+  const [teacherId,setTeacherId]=useState("");
+  const [subject,setSubject]=useState("");
+  const [grade,setGrade]=useState("");
+  const [roomNum,setRoomNum]=useState("");
+  const [physRoom,setPhysRoom]=useState("");
+  const [date,setDate]=useState("");
+  const [time,setTime]=useState("");
+  const [c,setC]=useState({admin:"",t1:"",t2:""});
+  const [touched,setTouched]=useState({admin:false});
+  const [err,setErr]=useState("");
+  const [saving,setSaving]=useState(false);
+
+  const experts=settings.externalExperts||[];
+  const approved=users.filter(u=>u.approved);
+  const teachers=approved.filter(isTeacherUser).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
+  const admins=approved.filter(isAdminUser);
+  const teacher=users.find(u=>u.id===teacherId)||null;
+  const lockedAdmin=teacher?lockedSupervisorFor(teacher,admins,settings):null;
+  // กรรมการท่านที่ 1: ถ้ายังไม่ได้เลือกเอง ใช้ผู้บริหารประจำกลุ่มสาระของครูคนนั้น
+  const adminId=touched.admin?c.admin:(c.admin||lockedAdmin?.id||"");
+  const ids={admin:adminId,t1:c.t1,t2:c.t2};
+  const blk=blockedMap(blockedDates);
+  const slotChosen=!!(date&&time);
+  const busy=id=>slotChosen&&!!id&&userBusy(id,date,time,bookings);
+  const nameOf=id=>{ const u=users.find(x=>x.id===id); if(u) return u.displayName||""; const e=experts.find(x=>x.id===id); return e?extName(e):""; };
+  const teachNote=id=>{ if(!slotChosen) return ""; const u=users.find(x=>x.id===id); if(!u) return ""; const v=teachingAt(u,date,time,tt); return v===true?" · มีคาบสอน":v===false?" · ว่าง":""; };
+  const teacherBusy=teacherId&&slotChosen&&userBusy(teacherId,date,time,bookings);
+
+  const slots=[
+    {key:"admin",label:"① กรรมการท่านที่ 1 (ผู้บริหาร)",people:[...admins,...teachers.filter(t=>!isAdminUser(t))]},
+    {key:"t1",label:"② กรรมการท่านที่ 2 (ครูในกลุ่มสาระ)",people:teachers},
+    {key:"t2",label:"③ กรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ)",people:teachers},
+  ];
+  const sortFor=(key,list)=>{
+    if(!teacher||key==="admin") return list;
+    const same=key==="t1";   // ท่านที่ 2 ครูกลุ่มเดียวกันขึ้นก่อน, ท่านที่ 3 ครูต่างกลุ่มขึ้นก่อน
+    return [...list].sort((a,b)=>((a.subjectGroup===teacher.subjectGroup)===same?0:1)-((b.subjectGroup===teacher.subjectGroup)===same?0:1));
+  };
+
+  const save=async()=>{
+    setErr("");
+    if(!teacher){setErr("กรุณาเลือกครูผู้รับการนิเทศ");return;}
+    if(!subject.trim()||!grade||!roomNum||!physRoom.trim()){setErr("กรุณากรอกรายวิชา ระดับชั้น ห้องเรียน และห้องที่สอนให้ครบ");return;}
+    if(!date||!time){setErr("กรุณาเลือกวันและคาบ");return;}
+    if(teacherBusy){setErr(`${teacher.displayName} มีรายการนิเทศ (หรือเป็นกรรมการ) ในวัน-คาบนี้แล้ว`);return;}
+    if(!ids.admin||!ids.t1||!ids.t2){setErr("กรุณาเลือกกรรมการให้ครบ 3 ท่าน");return;}
+    if(new Set([ids.admin,ids.t1,ids.t2]).size<3){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
+    if([ids.admin,ids.t1,ids.t2].includes(teacherId)){setErr("ครูผู้รับการนิเทศเป็นกรรมการของตนเองไม่ได้");return;}
+    const b=[ids.admin,ids.t1,ids.t2].find(busy);
+    if(b){setErr(`${nameOf(b)} มีภารกิจนิเทศในวัน-คาบนี้แล้ว`);return;}
+    const warn=[];
+    if(!isSchoolDay(date)) warn.push("วันที่เลือกเป็นวันเสาร์-อาทิตย์");
+    if(date in blk) warn.push(`วันที่เลือกเป็นวันปิดทำการ${blk[date]?` (${blk[date]})`:""}`);
+    if(teachingAt(teacher,date,time,tt)===false) warn.push(`${teacher.displayName} ไม่มีคาบสอนในคาบนี้ตามตารางสอน`);
+    if(warn.length&&!window.confirm(`⚠️ ${warn.join("\n⚠️ ")}\n\nยืนยันลงตารางหรือไม่?`)) return;
+    setSaving(true);
+    try{
+      await onSave({
+        id:uid(),teacherId,teacherName:teacher.displayName,teacherEmail:teacher.email||"",
+        subjectGroup:teacher.subjectGroup||"",
+        subject:subject.trim(),classRoom:`${grade}/${roomNum} (ห้อง ${physRoom.trim()})`,
+        adminId:ids.admin,adminName:nameOf(ids.admin),
+        teacher1Id:ids.t1,teacher1Name:nameOf(ids.t1),
+        teacher2Id:ids.t2,teacher2Name:nameOf(ids.t2),teacher2Drawn:false,
+        date,time,evals:{},createdAt:new Date().toISOString(),createdByAdmin:true,
+      });
+      onClose(`✅ ลงตารางนิเทศให้ ${teacher.displayName} — ${fmtDate(date)} ${time.replace("\n"," ")} เรียบร้อยแล้ว`);
+    }catch{ setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
+  };
+
+  const sec={fontWeight:700,fontSize:13.5,color:"var(--P)",margin:"6px 0 10px",paddingBottom:6,borderBottom:"1px solid var(--BD)"};
+  return (
+    <div onClick={()=>onClose()} style={{position:"fixed",inset:0,background:"rgba(30,58,138,.28)",backdropFilter:"blur(4px)",zIndex:500,display:"flex",alignItems:"center",justifyContent:"center",padding:12,animation:"fadeUp .2s ease-out"}}>
+      <div onClick={e=>e.stopPropagation()} role="dialog" aria-label="ลงตารางนิเทศให้ครู" style={{background:"var(--W)",borderRadius:18,maxWidth:620,width:"100%",maxHeight:"92vh",overflow:"auto",boxShadow:"0 24px 64px rgba(30,58,138,.22)"}}>
+        <div style={{position:"sticky",top:0,zIndex:1,background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",color:"#fff",padding:"16px 20px",borderRadius:"18px 18px 0 0",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+          <div>
+            <div style={{fontWeight:700,fontSize:16}}>➕ ลงตารางนิเทศให้ครู</div>
+            <div style={{fontSize:12,opacity:.85}}>ผู้ดูแลระบบกำหนดวัน คาบ และกรรมการเองครบ 3 ท่าน (ไม่ใช้กล่องจุ่ม)</div>
+          </div>
+          <button onClick={()=>onClose()} aria-label="ปิด" style={{background:"rgba(255,255,255,.15)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:18,cursor:"pointer",lineHeight:1,borderRadius:8,padding:"4px 11px"}}>✕</button>
+        </div>
+        <div style={{padding:20}}>
+          <div style={sec}>👩‍🏫 ครูผู้รับการนิเทศ และรายวิชา</div>
+          <div className="frow">
+            <label className="flbl">ครูผู้รับการนิเทศ *</label>
+            <select className="inp" value={teacherId} onChange={e=>{setTeacherId(e.target.value);setErr("");}}>
+              <option value="">- เลือกครู -</option>
+              {teachers.map(t=><option key={t.id} value={t.id}>{t.displayName}{t.subjectGroup?` (${groupLabel(t)})`:""}</option>)}
+            </select>
+          </div>
+          <div className="frow">
+            <label className="flbl">รายวิชา *</label>
+            <input className="inp" value={subject} onChange={e=>setSubject(e.target.value)} placeholder="เช่น คณิตศาสตร์พื้นฐาน ค23101"/>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))",gap:"0 12px"}}>
+            <div className="frow">
+              <label className="flbl">ระดับชั้น *</label>
+              <select className="inp" value={grade} onChange={e=>setGrade(e.target.value)}>
+                <option value="">- เลือก -</option>
+                {[1,2,3,4,5,6].map(m=><option key={m} value={`ม.${m}`}>ม.{m}</option>)}
+              </select>
+            </div>
+            <div className="frow">
+              <label className="flbl">ห้องเรียน *</label>
+              <select className="inp" value={roomNum} onChange={e=>setRoomNum(e.target.value)} disabled={!grade}>
+                <option value="">- เลือก -</option>
+                {[1,2,3,4,5,6,7,8,9].map(r=><option key={r} value={r}>/{r}</option>)}
+              </select>
+            </div>
+            <div className="frow">
+              <label className="flbl">ห้องที่สอน *</label>
+              <input className="inp" value={physRoom} onChange={e=>setPhysRoom(e.target.value)} placeholder="เช่น 324"/>
+            </div>
+          </div>
+
+          <div style={sec}>📅 วันและคาบ</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(200px,100%),1fr))",gap:"0 12px"}}>
+            <div className="frow">
+              <label className="flbl">วันที่ *</label>
+              <input type="date" className="inp" value={date} onChange={e=>{setDate(e.target.value);setErr("");}}/>
+            </div>
+            <div className="frow">
+              <label className="flbl">คาบ *</label>
+              <select className="inp" value={time} onChange={e=>{setTime(e.target.value);setErr("");}}>
+                <option value="">- เลือกคาบ -</option>
+                {TIME_SLOTS.map(t=>{
+                  const tb=teacherId&&date&&userBusy(teacherId,date,t,bookings);
+                  const teach=teacher&&date?teachingAt(teacher,date,t,tt):null;
+                  return <option key={t} value={t} disabled={!!tb}>{t.replace("\n"," ")}{tb?" — ครูติดนิเทศ":teach===true?" — 📘 มีคาบสอน":""}</option>;
+                })}
+              </select>
+            </div>
+          </div>
+          {date&&(date in blk)&&<div style={{fontSize:12.5,color:"#991B1B",background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:8,padding:"7px 11px",marginBottom:12}}>🚫 วันปิดทำการ{blk[date]?`: ${blk[date]}`:""} — ลงตารางได้ แต่ระบบจะถามยืนยัน</div>}
+          {date&&!isSchoolDay(date)&&<div style={{fontSize:12.5,color:"#92400E",background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:8,padding:"7px 11px",marginBottom:12}}>⚠️ วันเสาร์-อาทิตย์</div>}
+
+          <div style={sec}>👥 คณะกรรมการ 3 ท่าน</div>
+          {slots.map(x=>{
+            const others=slots.filter(o=>o.key!==x.key).map(o=>ids[o.key]);
+            const val=ids[x.key];
+            const people=sortFor(x.key,x.people).filter(u=>u.id!==teacherId&&!others.includes(u.id));
+            return (
+              <div key={x.key} className="frow">
+                <label className="flbl">{x.label} *{x.key==="admin"&&lockedAdmin&&!touched.admin&&<span style={{color:"var(--TS)",fontWeight:500}}> · ใส่ผู้บริหารประจำกลุ่มสาระให้อัตโนมัติ (เปลี่ยนได้)</span>}</label>
+                <select className="inp" value={val} onChange={e=>{const v=e.target.value; setC(p=>({...p,[x.key]:v})); if(x.key==="admin") setTouched({admin:true}); setErr("");}}>
+                  <option value="">- เลือก -</option>
+                  {people.map(u=>{
+                    const b=busy(u.id);
+                    return <option key={u.id} value={u.id} disabled={b}>{u.displayName}{u.subjectGroup?` (${u.subjectGroup})`:isAdminUser(u)?" (ผู้บริหาร)":""}{b?" — ติดนิเทศเวลานี้":teachNote(u.id)}</option>;
+                  })}
+                  {experts.length>0&&(
+                    <optgroup label="🎓 ผู้ทรงคุณวุฒิ (บุคคลภายนอก)">
+                      {experts.filter(e=>!others.includes(e.id)).map(e=>{
+                        const b=busy(e.id);
+                        return <option key={e.id} value={e.id} disabled={b}>{e.name}{e.position?` — ${e.position}`:""}{b?" — ติดนิเทศเวลานี้":""}</option>;
+                      })}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            );
+          })}
+          {!slotChosen&&<div style={{fontSize:12,color:"var(--TS)",marginTop:-6,marginBottom:12}}>💡 เลือกวันและคาบก่อน ระบบจะบอกว่าใครติดนิเทศ / มีคาบสอน</div>}
+          {err&&<div role="alert" style={{color:"var(--R)",fontWeight:700,fontSize:13,marginBottom:12}}>⚠️ {err}</div>}
+          <div style={{display:"flex",gap:10,justifyContent:"flex-end",flexWrap:"wrap"}}>
+            <button onClick={()=>onClose()} className="btn bx">ยกเลิก</button>
+            <button onClick={save} disabled={saving} className="btn bp">💾 {saving?"กำลังบันทึก...":"บันทึกลงตาราง"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,term,termPicker,onUpdate,onDelete,blockedDates=[],tt}){
   const canManage = hasRole(currentUser,"sysadmin")&&!!onUpdate&&!!onDelete;
   const [editing, setEditing] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [addMsg, setAddMsg] = useState("");
   const removeBooking = async b => {
     const n=submittedCount(b);
     const warn = n>0 ? `\n⚠️ รายการนี้มีผลการประเมินแล้ว ${n} ท่าน ผลการประเมินจะถูกลบไปด้วย` : "";
@@ -2403,9 +2583,12 @@ ${!isTeacher ? `
       <PageHeader icon="📊" title={isTeacherView?"ผลการนิเทศของฉัน":"สรุปผลการนิเทศทั้งหมด"} subtitle={`${term?termLabel(term)+" · ":""}ทั้งหมด ${mineOrAll.length} รายการ | ประเมินครบ ${mineOrAll.filter(isFullyEval).length} รายการ`}
         right={<div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
           {termPicker}
+          {canManage&&<button onClick={()=>{setAdding(true);setAddMsg("");}} className="btn"
+            style={{padding:"8px 14px",fontSize:13,background:"#FCD34D",color:"#422006",boxShadow:"0 4px 12px -4px rgba(2,6,23,.35)"}}>➕ ลงตารางให้ครู</button>}
           {sorted.length>0&&<button onClick={exportExcel} className="btn" title={(groupF||statusF||q)?"ส่งออกเฉพาะรายการที่กรองอยู่":"ส่งออกทั้งหมด"}
             style={{padding:"8px 14px",fontSize:13,background:"#fff",color:"#1E3A8A",boxShadow:"0 4px 12px -4px rgba(2,6,23,.35)"}}>📥 ส่งออก Excel{(groupF||statusF||q)?` (${sorted.length})`:""}</button>}
         </div>}/>
+      {addMsg&&<div role="status" style={{padding:"12px 16px",borderRadius:9,marginBottom:16,fontWeight:600,fontSize:14,background:"#D1FAE5",color:"#065F46",border:"1.5px solid #A7F3D0"}}>{addMsg}</div>}
       {!isTeacherView&&(
         <div className="card" style={{padding:"14px 16px",marginBottom:14}}>
           <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
@@ -2489,6 +2672,8 @@ ${!isTeacher ? `
         </div>
       </div>
 
+      {adding&&canManage&&<AdminBookingModal users={users} bookings={allBookings||bookings} settings={settings} blockedDates={blockedDates} tt={tt}
+        onClose={m=>{setAdding(false); if(typeof m==="string"){ setAddMsg(m); setTimeout(()=>setAddMsg(""),8000); }}} onSave={onUpdate}/>}
       {editing&&canManage&&<CommitteeEditModal key={editing.id} booking={bookings.find(x=>x.id===editing.id)||editing} users={users} bookings={allBookings||bookings} experts={settings.externalExperts||[]} onClose={()=>setEditing(null)} onSave={onUpdate}/>}
       {/* Detail Modal — ครูเห็นแค่ข้อเสนอแนะ ไม่เห็นชื่อ/คะแนน */}
       {detail&&(()=>{const sc=calcAvgScore(detail,structure);return(
@@ -3722,7 +3907,7 @@ export default function App() {
           {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={setPage}/>}
           {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
-          {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
+          {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking} blockedDates={blockedDates} tt={tt}/>}
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
