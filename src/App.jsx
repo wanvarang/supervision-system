@@ -331,7 +331,7 @@ function TermPicker({terms,value,onChange}){
 //  CSS
 // ═══════════════════════════════════════════════
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;500;600;700;800;900&family=Sriracha&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:var(--font-th);}
 button,input,select,textarea{font-family:inherit;}
@@ -480,6 +480,113 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
   .bottom-nav{display:flex;}
   .app-content{padding-bottom:92px!important;}
 }
+
+/* ── หน้าแรก ── */
+.home{display:flex;flex-direction:column;gap:18px;}
+.home-hero{position:relative;overflow:hidden;border-radius:24px;padding:24px 26px;color:#fff;
+  background-image:radial-gradient(circle at 12% 18%,rgba(14,165,233,.45),transparent 42%),radial-gradient(circle at 88% 85%,rgba(37,99,235,.5),transparent 48%),linear-gradient(135deg,#0F1A3D 0%,#1E3A8A 100%);
+  box-shadow:0 18px 40px -18px rgba(15,26,61,.6);}
+.home-hero-glow{position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.06);pointer-events:none;}
+.home-hero-row{position:relative;display:flex;align-items:center;gap:18px;flex-wrap:wrap;}
+.home-logo{width:72px;height:72px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:36px;flex-shrink:0;overflow:hidden;box-shadow:0 0 0 4px rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.3);}
+.home-logo img{width:100%;height:100%;object-fit:contain;padding:4px;}
+.home-greet{font-size:14px;color:#BAE6FD;font-weight:600;}
+.home-name{font-size:clamp(22px,4.2vw,30px);font-weight:800;line-height:1.25;margin:2px 0 10px;color:#fff;overflow-wrap:anywhere;}
+.home-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.home-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:4px 11px;border-radius:99px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);color:#E0F2FE;}
+.home-chip-term{background:rgba(252,211,77,.18);border-color:rgba(252,211,77,.4);color:#FDE68A;}
+.home-slogan{font-family:'Sriracha',var(--font-th);color:#FCD34D;font-size:clamp(20px,2.6vw,28px);line-height:1.2;text-align:center;transform:rotate(-4deg);text-shadow:0 2px 12px rgba(0,0,0,.35);margin-left:auto;padding:0 6px;}
+.home-slogan small{display:block;font-size:.62em;color:#E0E7FF;transform:rotate(2deg);margin-top:2px;}
+.home-alerts{display:flex;flex-direction:column;gap:8px;}
+.home-alert{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 16px;border-radius:14px;border:1.5px solid;cursor:pointer;font-size:14px;font-weight:600;transition:transform .15s,box-shadow .15s;}
+.home-alert:hover{transform:translateY(-1px);box-shadow:var(--shadow-card);}
+.home-alert-warn{background:#FFFBEB;border-color:#FCD34D;color:#92400E;}
+.home-alert-danger{background:#FEF2F2;border-color:#FECACA;color:#991B1B;}
+.home-alert-info{background:#EFF6FF;border-color:#BFDBFE;color:#1E40AF;}
+.home-alert-ic{font-size:20px;flex-shrink:0;}
+.home-alert-tx{flex:1;min-width:0;}
+.home-alert-cta{flex-shrink:0;font-weight:800;white-space:nowrap;}
+.home-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.home-stat{display:flex;align-items:center;gap:12px;padding:16px;border-radius:18px;border:1px solid rgba(15,26,61,.05);box-shadow:var(--shadow-card);}
+.home-stat-ic{width:42px;height:42px;border-radius:12px;background:rgba(255,255,255,.65);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
+.home-stat-v{font-size:26px;font-weight:900;line-height:1.1;}
+.home-stat-l{font-size:12.5px;font-weight:700;opacity:.85;margin-top:2px;}
+.home-cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start;}
+.home-sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;}
+.home-sec-h h3{font-size:15px;font-weight:700;color:var(--P);}
+.home-more{background:none;border:none;color:#1D4ED8;font-size:13px;font-weight:600;cursor:pointer;text-decoration:underline;padding:0;flex-shrink:0;}
+.home-empty{padding:26px 10px;text-align:center;color:var(--TS);font-size:13.5px;background:#F8FAFC;border-radius:14px;}
+.home-up{display:flex;flex-direction:column;gap:8px;}
+.home-up-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:#F8FAFC;border:1px solid var(--BD);}
+.home-up-row.is-today{background:#FFFBEB;border-color:#FDE68A;}
+.home-date{width:50px;flex-shrink:0;text-align:center;border-radius:12px;background:#fff;border:1px solid var(--BD);padding:4px 0;line-height:1.15;}
+.home-date b{display:block;font-size:19px;color:var(--P);}
+.home-date span{font-size:11px;color:var(--TS);font-weight:600;}
+.home-up-name{font-weight:700;font-size:14px;}
+.home-up-sub{font-size:12px;color:var(--TS);}
+.home-tag{flex-shrink:0;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;background:#E0E7FF;color:#3730A3;white-space:nowrap;}
+.home-tag.self{background:#DCFCE7;color:#166534;}
+.home-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.home-tile{display:flex;align-items:center;gap:10px;text-align:left;padding:12px;border-radius:14px;border:1.5px solid var(--BD);background:#fff;cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s;}
+.home-tile:hover{border-color:#93C5FD;transform:translateY(-2px);box-shadow:var(--shadow-card);}
+.home-tile-ic{position:relative;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;}
+.home-tile-badge{position:absolute;top:-6px;right:-8px;background:#F59E0B;color:#1a0000;border-radius:99px;padding:0 6px;font-size:10.5px;font-weight:800;}
+.home-tile-lb{display:block;font-size:14px;font-weight:700;color:var(--T);}
+.home-tile-ds{display:block;font-size:11.5px;color:var(--TS);line-height:1.4;}
+.home-foot{text-align:center;font-size:12px;color:var(--TS);padding:4px 0 8px;}
+@media(max-width:1100px){ .home-cols{grid-template-columns:minmax(0,1fr);} }
+@media(max-width:860px){ .home-stats{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:640px){
+  .home{gap:14px;}
+  .home-hero{padding:18px;border-radius:20px;}
+  .home-logo{width:56px;height:56px;font-size:28px;}
+  .home-slogan{margin:4px auto 0;}
+  .home-stat{padding:12px;gap:10px;}
+  .home-stat-ic{width:36px;height:36px;font-size:17px;}
+  .home-stat-v{font-size:22px;}
+  .home-alert{flex-wrap:wrap;}
+}
+@media(max-width:420px){ .home-tiles{grid-template-columns:minmax(0,1fr);} }
+
+/* ── หัวหน้าเพจ ── */
+.ph{border-radius:20px;padding:16px 22px;margin-bottom:20px;color:#fff;position:relative;overflow:hidden;background:var(--grad);box-shadow:0 10px 30px -12px rgba(15,26,61,.45);}
+.ph-row{display:flex;align-items:center;gap:16px;position:relative;flex-wrap:wrap;}
+.ph-right{flex:0 1 auto;min-width:0;max-width:100%;}
+.ph-right select{max-width:100%;}
+
+/* ── responsive ทั่วไป ── */
+h1,h2,h3{margin:0;}
+.tabs-scroll{display:flex;gap:0;border-bottom:2px solid var(--BD);margin-bottom:20px;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch;}
+.tabs-scroll .tab-btn{white-space:nowrap;flex-shrink:0;}
+.urow{flex-wrap:wrap;}
+.urow-info{flex:1 1 180px!important;min-width:0;}
+.urow-ctl{margin-left:auto;}
+@media(max-width:860px){
+  .app-content{padding-left:12px!important;padding-right:12px!important;padding-top:14px!important;}
+}
+@media(max-width:640px){
+  .ph{padding:14px 16px;border-radius:18px;margin-bottom:14px;}
+  .ph-title{font-size:17px!important;}
+  .ph-right{flex:1 1 100%;}
+  .ph-right > div{width:100%;}
+  .btn{white-space:normal;}
+  .tab-btn{padding:9px 12px;font-size:13.5px;}
+  .urow{padding:12px!important;gap:10px!important;}
+  .urow-ctl{margin-left:54px;}
+  /* ตารางสรุปผล → การ์ดทีละรายการ */
+  .rtable thead{display:none;}
+  .rtable, .rtable tbody, .rtable tr, .rtable td{display:block;width:100%;}
+  .rtable{min-width:0!important;}
+  .rtable tr{padding:12px 14px;border-bottom:8px solid var(--BG)!important;}
+  .rtable td{padding:3px 0!important;min-width:0!important;white-space:normal!important;}
+  .rtable td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;color:var(--TS);margin-top:4px;}
+  .rtable td.rt-no{display:none;}
+  .rtable td.rt-main{font-size:15px;}
+  .rtable td.rt-act > div{flex-direction:row!important;flex-wrap:wrap;min-width:0!important;margin-top:8px;}
+  .rtable td.rt-act .btn{flex:1 1 auto;}
+  .rtable td.rt-inline{display:inline-block;width:auto;margin-right:22px;vertical-align:top;}
+  .scroll-fade:has(.rtable)::after{display:none;}
+}
 @media print{
   .np{display:none!important;}
   .app-main{margin-left:0!important;}
@@ -517,24 +624,19 @@ function MiniCal({year,month,onPrev,onNext,renderCell}){
 // ═══════════════════════════════════════════════
 function PageHeader({icon,title,subtitle,right}){
   return(
-    <div style={{
-      background:"var(--grad)",
-      borderRadius:20,padding:"16px 22px",marginBottom:20,
-      color:"#fff",position:"relative",overflow:"hidden",
-      boxShadow:"0 10px 30px -12px rgba(15,26,61,.45)"
-    }}>
+    <div className="ph">
       <div style={{position:"absolute",top:-50,right:-50,width:180,height:180,borderRadius:"50%",background:"rgba(255,255,255,.06)",pointerEvents:"none"}}/>
       <div style={{position:"absolute",bottom:-70,left:-30,width:220,height:220,borderRadius:"50%",background:"rgba(255,255,255,.04)",pointerEvents:"none"}}/>
       <div style={{position:"absolute",top:"50%",right:80,transform:"translateY(-50%)",width:60,height:60,borderRadius:"50%",background:"rgba(255,255,255,.04)",pointerEvents:"none"}}/>
-      <div style={{display:"flex",alignItems:"center",gap:16,position:"relative",flexWrap:"wrap"}}>
+      <div className="ph-row">
         <div style={{width:44,height:44,borderRadius:14,background:"rgba(255,255,255,.18)",border:"1.5px solid rgba(255,255,255,.30)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:21,flexShrink:0}}>
           {icon}
         </div>
-        <div style={{flex:1,minWidth:0}}>
-          <div style={{fontWeight:800,fontSize:18.5,lineHeight:1.25,textShadow:"0 1px 4px rgba(0,0,0,.15)"}}>{title}</div>
-          {subtitle&&<div style={{fontSize:13,opacity:.82,marginTop:4,display:"flex",alignItems:"center",gap:6}}>{subtitle}</div>}
+        <div style={{flex:"1 1 220px",minWidth:0}}>
+          <div className="ph-title" style={{fontWeight:800,fontSize:18.5,lineHeight:1.25,textShadow:"0 1px 4px rgba(0,0,0,.15)"}}>{title}</div>
+          {subtitle&&<div style={{fontSize:13,opacity:.82,marginTop:4}}>{subtitle}</div>}
         </div>
-        {right&&<div style={{flexShrink:0}}>{right}</div>}
+        {right&&<div className="ph-right">{right}</div>}
       </div>
     </div>
   );
@@ -688,7 +790,7 @@ function LoginPage({users,settings,onLogin}){
         <div className="lp-field">
           <span className="lp-ic">✉️</span>
           <input className="lp-input" type="email" value={email} aria-label="อีเมลโรงเรียน" autoComplete="username"
-            onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={`อีเมลโรงเรียน (yourname@${domain})`}/>
+            onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={`อีเมล (ชื่อ@${domain})`}/>
         </div>
         {isForgot&&(
           <div className="lp-field">
@@ -730,6 +832,155 @@ function LoginPage({users,settings,onLogin}){
 }
 
 
+
+// ═══════════════════════════════════════════════
+//  HOME — หน้าต้อนรับหลังเข้าสู่ระบบ
+// ═══════════════════════════════════════════════
+const NAV_DESC = {
+  booking:"จองวันและคาบเพื่อรับการนิเทศ",
+  dashboard:"ภาพรวมและสถิติการนิเทศ",
+  summary:"ดูผล พิมพ์รายงาน ส่งออก Excel",
+  evaluate:"กรอกแบบประเมินที่ได้รับมอบหมาย",
+  schedule:"ตารางนิเทศตลอดภาคเรียน",
+  users:"อนุมัติและจัดการบัญชีผู้ใช้",
+  settings:"โรงเรียน ภาคเรียน แบบประเมิน",
+  profile:"ข้อมูลส่วนตัวและรหัสผ่าน",
+};
+const NAV_TINT = {
+  booking:["#DBEAFE","#1D4ED8"], dashboard:["#E0E7FF","#4338CA"], summary:["#DCFCE7","#15803D"],
+  evaluate:["#FEF3C7","#B45309"], schedule:["#E0F2FE","#0369A1"], users:["#FCE7F3","#BE185D"],
+  settings:["#F1F5F9","#334155"], profile:["#EDE9FE","#6D28D9"],
+};
+const greetingOf = h => h<11?"สวัสดีตอนเช้า":h<13?"สวัสดีตอนกลางวัน":h<16?"สวัสดีตอนบ่าย":h<19?"สวัสดีตอนเย็น":"สวัสดีตอนค่ำ";
+
+function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,resetCount,clock,onGo}){
+  const me = currentUser.id;
+  const isStaff = hasRole(currentUser,"sysadmin")||hasRole(currentUser,"admin");
+  const isTeacher = hasRole(currentUser,"teacher");
+  const td = today();
+  const involves = b => b.teacherId===me||b.adminId===me||b.teacher1Id===me||b.teacher2Id===me;
+  const mine = bookings.filter(b=>b.teacherId===me);
+  const weekEnd = (()=>{ const d=new Date(`${td}T00:00:00`); d.setDate(d.getDate()+7); return d.toISOString().slice(0,10); })();
+  const upcoming = bookings.filter(b=>b.date>=td&&(isStaff||involves(b)))
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)).slice(0,5);
+  const nextMine = mine.filter(b=>b.date>=td).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  const done = bookings.filter(isFullyEval).length;
+
+  const stats = isStaff ? [
+    {icon:"📋",label:"การนิเทศภาคเรียนนี้",value:bookings.length,tint:["#EEF2FF","#1E3A8A"]},
+    {icon:"✅",label:"ประเมินครบแล้ว",value:done,tint:["#DCFCE7","#166534"]},
+    {icon:"⏳",label:"ยังประเมินไม่ครบ",value:bookings.length-done,tint:["#FEF3C7","#92400E"]},
+    {icon:"📅",label:"7 วันข้างหน้า",value:bookings.filter(b=>b.date>=td&&b.date<weekEnd).length,tint:["#E0F2FE","#0369A1"]},
+  ] : [
+    {icon:"📋",label:"การนิเทศของฉัน",value:mine.length,tint:["#EEF2FF","#1E3A8A"]},
+    {icon:"✅",label:"ประเมินครบแล้ว",value:mine.filter(isFullyEval).length,tint:["#DCFCE7","#166534"]},
+    {icon:"📝",label:"รอฉันประเมิน",value:pendingCount,tint:["#FEF3C7","#92400E"]},
+    {icon:"📅",label:"นัดถัดไป",value:nextMine?fmtDate(nextMine.date):"—",small:true,tint:["#E0F2FE","#0369A1"]},
+  ];
+
+  const alerts = [];
+  if(pendingCount>0) alerts.push({icon:"📝",text:`มีแบบประเมินรอคุณกรอก ${pendingCount} รายการ`,cta:"ไปประเมิน",go:"evaluate",tone:"warn"});
+  if(resetCount>0) alerts.push({icon:"🔑",text:`มีคำขอรีเซ็ตรหัสผ่าน ${resetCount} รายการ`,cta:"จัดการ",go:"users",tone:"danger"});
+  if(isTeacher&&mine.length===0&&navItems.some(n=>n[0]==="booking")) alerts.push({icon:"📅",text:"คุณยังไม่ได้จองเวลารับการนิเทศในภาคเรียนนี้",cta:"จองเวลา",go:"booking",tone:"info"});
+
+  const tiles = navItems.filter(n=>n[0]!=="home");
+  const first = (currentUser.displayName||"").replace(NAME_PREFIX,"").trim() || currentUser.displayName;
+
+  return (
+    <div className="home">
+      <section className="home-hero">
+        <div className="home-hero-glow"/>
+        <div className="home-hero-row">
+          <div className="home-logo">
+            {settings.logo?<img src={settings.logo} alt="" onError={e=>{e.target.style.display="none";}}/>:"🏫"}
+          </div>
+          <div style={{minWidth:0,flex:"1 1 240px"}}>
+            <div className="home-greet">{greetingOf(new Date().getHours())} 👋</div>
+            <h1 className="home-name">{first}</h1>
+            <div className="home-chips">
+              <span className="home-chip">👤 {getRoleLabel(currentUser)}</span>
+              {currentUser.subjectGroup&&<span className="home-chip">📚 {groupLabel(currentUser)}</span>}
+              <span className="home-chip">🕘 {fmtDate(td)} · {clock}</span>
+              {term&&<span className="home-chip home-chip-term">📆 {termLabel(term)}</span>}
+            </div>
+          </div>
+          <div className="home-slogan" aria-hidden="true">ร่วมนิเทศ ร่วมพัฒนา<small>ยกระดับการเรียนรู้สู่คุณภาพ</small></div>
+        </div>
+      </section>
+
+      {alerts.length>0&&(
+        <div className="home-alerts">
+          {alerts.map(a=>(
+            <button key={a.go+a.text} className={`home-alert home-alert-${a.tone}`} onClick={()=>onGo(a.go)}>
+              <span className="home-alert-ic">{a.icon}</span>
+              <span className="home-alert-tx">{a.text}</span>
+              <span className="home-alert-cta">{a.cta} →</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="home-stats">
+        {stats.map(s=>(
+          <div key={s.label} className="home-stat" style={{background:s.tint[0],color:s.tint[1]}}>
+            <span className="home-stat-ic">{s.icon}</span>
+            <div style={{minWidth:0}}>
+              <div className="home-stat-v" style={s.small?{fontSize:17}:undefined}>{s.value}</div>
+              <div className="home-stat-l">{s.label}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="home-cols">
+        <div className="card">
+          <div className="home-sec-h">
+            <h3>🗓️ กำหนดการนิเทศที่จะถึง</h3>
+            {navItems.some(n=>n[0]==="schedule")&&<button className="lp-link home-more" onClick={()=>onGo("schedule")}>ดูทั้งหมด</button>}
+          </div>
+          {upcoming.length===0
+            ? <div className="home-empty">ยังไม่มีกำหนดการนิเทศที่จะถึง{isTeacher&&!isStaff?" ที่เกี่ยวกับคุณ":""}</div>
+            : <div className="home-up">
+                {upcoming.map(b=>{
+                  const [,m,d]=b.date.split("-"); const t=splitTime(b.time); const c=splitClassRoom(b.classRoom);
+                  const role = b.teacherId===me?"คุณรับการนิเทศ":involves(b)?"คุณเป็นกรรมการ":null;
+                  return (
+                    <div key={b.id} className={`home-up-row${b.date===td?" is-today":""}`}>
+                      <div className="home-date"><b>{+d}</b><span>{TH_MONTHS_S[+m-1]}</span></div>
+                      <div style={{minWidth:0,flex:1}}>
+                        <div className="home-up-name">{b.teacherName}</div>
+                        <div className="home-up-sub">{[b.subject,c.cls&&`${c.cls}${c.room?` ห้อง ${c.room}`:""}`].filter(Boolean).join(" · ")}</div>
+                        <div className="home-up-sub">{b.date===td?"วันนี้ · ":""}{t.period}{t.range?` (${t.range})`:""}</div>
+                      </div>
+                      {role&&<span className={`home-tag${b.teacherId===me?" self":""}`}>{role}</span>}
+                    </div>
+                  );
+                })}
+              </div>}
+        </div>
+        <div className="card">
+          <div className="home-sec-h"><h3>⚡ เมนูลัด</h3></div>
+          <div className="home-tiles">
+            {tiles.map(([id,icon,lb])=>{
+              const [bg,fg]=NAV_TINT[id]||["#F1F5F9","#334155"];
+              const badge = id==="evaluate"?pendingCount:id==="users"?resetCount:0;
+              return (
+                <button key={id} className="home-tile" onClick={()=>onGo(id)}>
+                  <span className="home-tile-ic" style={{background:bg,color:fg}}>{icon}{badge>0&&<span className="home-tile-badge">{badge}</span>}</span>
+                  <span style={{minWidth:0}}>
+                    <span className="home-tile-lb">{lb}</span>
+                    <span className="home-tile-ds">{NAV_DESC[id]||""}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="home-foot">กลุ่มบริหารวิชาการ · {settings.schoolName}</div>
+    </div>
+  );
+}
 
 // ═══════════════════════════════════════════════
 //  DASHBOARD
@@ -2084,7 +2335,7 @@ ${!isTeacher ? `
       )}
       <div className="card" style={{padding:0,overflow:"hidden"}}>
         <div className="scroll-fade" style={{overflowX:"auto"}}>
-          <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+          <table className="rtable" style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
             <thead><tr style={{background:"var(--grad)",color:"#fff"}}>
               {(currentUser.role==="teacher"
                 ? [["#",null],["วิชา","subject"],["ชั้น","classRoom"],["วันที่","date"],["เวลา","time"],["สถานะ","status"],["",null]]
@@ -2098,22 +2349,22 @@ ${!isTeacher ? `
             <tbody>
               {sorted.map((b,idx)=>{const sc=calcAvgScore(b,structure);return(
                 <tr key={b.id} className="tbl-row" style={{background:idx%2?"#F8FAFC":"var(--W)",borderBottom:"1px solid var(--BD)",verticalAlign:"top"}}>
-                  <td style={{padding:"12px 10px",color:"var(--TS)"}}>{idx+1}</td>
-                  {!isTeacherView&&<td style={{padding:"12px 10px"}}>
+                  <td className="rt-no" style={{padding:"12px 10px",color:"var(--TS)"}}>{idx+1}</td>
+                  {!isTeacherView&&<td className="rt-main" style={{padding:"12px 10px"}}>
                     <div style={{fontWeight:700,whiteSpace:"nowrap"}}>{b.teacherName}</div>
                     <div style={{fontSize:11,color:"var(--TS)",whiteSpace:"nowrap",marginTop:2}}>📚 {groupOfB(b)}</div>
                   </td>}
-                  <td style={{padding:"12px 10px",minWidth:120}}>{b.subject}</td>
-                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const c=splitClassRoom(b.classRoom);return(<>
+                  <td data-label="วิชา" style={{padding:"12px 10px",minWidth:120}}>{b.subject}</td>
+                  <td className="rt-inline" data-label="ชั้น / ห้อง" style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const c=splitClassRoom(b.classRoom);return(<>
                     <div style={{fontWeight:700}}>{c.cls}</div>
                     {c.room&&<div style={{fontSize:11.5,color:"var(--TS)",marginTop:2}}>📍 ห้อง {c.room}</div>}
                   </>);})()}</td>
-                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{fmtDate(b.date)}</td>
-                  <td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const t=splitTime(b.time);return(<>
+                  <td className="rt-inline" data-label="วันที่" style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{fmtDate(b.date)}</td>
+                  <td className="rt-inline" data-label="คาบ" style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{(()=>{const t=splitTime(b.time);return(<>
                     <div style={{fontWeight:700}}>{t.period||t.range}</div>
                     {t.period&&<div style={{fontSize:11.5,color:"var(--TS)",marginTop:2}}>{t.range}</div>}
                   </>);})()}</td>
-                  <td style={{padding:"12px 10px"}}>
+                  <td data-label={isTeacherView?"สถานะ":"กรรมการ / สถานะ"} style={{padding:"12px 10px"}}>
                     {isFullyEval(b)?<span className="badge-d">✅ ครบ</span>:<span className="badge-part">⏳ {submittedCount(b)}/{evalIds(b).length}</span>}
                     {!isTeacherView&&(
                       <div style={{display:"flex",flexDirection:"column",gap:4,marginTop:7}}>
@@ -2127,11 +2378,11 @@ ${!isTeacher ? `
                       </div>
                     )}
                   </td>
-                  {!isTeacherView&&<td style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{sc?<>
+                  {!isTeacherView&&<td data-label="คะแนน" style={{padding:"12px 10px",whiteSpace:"nowrap"}}>{sc?<>
                     <div style={{fontWeight:800,fontSize:15,color:gradeOf(sc.avgPct).color}}>{sc.avgPct}%</div>
                     <div style={{fontSize:11.5,color:"var(--TS)"}}>{sc.avgTotal}/{sc.maxTotal} · {gradeOf(sc.avgPct).label}</div>
                   </>:<span style={{color:"#CBD5E1"}}>—</span>}</td>}
-                  <td style={{padding:"12px 10px"}}><div style={{display:"flex",flexDirection:"column",gap:6,alignItems:"stretch",minWidth:104}}>
+                  <td className="rt-act" style={{padding:"12px 10px"}}><div style={{display:"flex",flexDirection:"column",gap:6,alignItems:"stretch",minWidth:104}}>
                     {isFullyEval(b)&&<button onClick={()=>printReport(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}}>🖨️ พิมพ์</button>}
                     {isFullyEval(b)&&<button onClick={()=>setDetail(b)} className="btn bx" style={{padding:"5px 10px",fontSize:11}}>ดู</button>}
                     {canManage&&<button onClick={()=>setEditing(b)} className="btn bo" style={{padding:"5px 10px",fontSize:11}} title="เปลี่ยนกรรมการ">✏️ กรรมการ</button>}
@@ -2349,7 +2600,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],onSaveSettings,o
   return(
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
-      <div style={{display:"flex",gap:0,borderBottom:"2px solid var(--BD)",marginBottom:20}}>
+      <div className="tabs-scroll" role="tablist">
         {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
@@ -2938,14 +3189,14 @@ function UsersTab({ users, resetRequests=[] }) {
             {[...resetRequests].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).map(r=>{
               const u=users.find(x=>x.id===r.userId)||users.find(x=>(x.email||"").toLowerCase()===r.email);
               return (
-                <div key={r.id} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#FFF7F7",border:"1.5px solid #FECACA",borderRadius:12,padding:"12px 16px"}}>
+                <div key={r.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#FFF7F7",border:"1.5px solid #FECACA",borderRadius:12,padding:"12px 16px"}}>
                   <UAvatar name={u?.displayName||r.email} role={getPrimaryRole(u)} size={42}/>
-                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                  <div className="urow-info" style={{flex:"1 1 220px",minWidth:0}}>
                     <div style={{fontWeight:700,fontSize:14}}>{u?.displayName||"(ไม่พบบัญชี)"}</div>
                     <div style={{fontSize:12,color:"var(--TS)"}}>{r.email} · ขอเมื่อ {r.createdAt?`${fmtDate(r.createdAt.slice(0,10))} ${new Date(r.createdAt).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})} น.`:"-"}</div>
                     {r.note&&<div style={{fontSize:12,color:"#475569",marginTop:3}}>💬 {r.note}</div>}
                   </div>
-                  <div style={{display:"flex",gap:7,flexShrink:0}}>
+                  <div className="urow-ctl" style={{display:"flex",gap:7,flexShrink:0}}>
                     <button onClick={()=>resetPassword(u,r)} style={{padding:"7px 14px",borderRadius:8,border:"none",background:"#f59e0b",color:"#1a0000",fontWeight:700,fontSize:12.5,cursor:"pointer",fontFamily:"var(--font-th)"}}>🔑 ตั้งรหัสชั่วคราว</button>
                     <button onClick={()=>{if(confirm("ยกเลิกคำขอนี้?")) deleteDoc(rrRef(r.id));}} style={{padding:"7px 12px",borderRadius:8,border:"1.5px solid var(--BD)",background:"#fff",color:"#475569",fontWeight:700,fontSize:12.5,cursor:"pointer",fontFamily:"var(--font-th)"}}>ยกเลิก</button>
                   </div>
@@ -2963,13 +3214,13 @@ function UsersTab({ users, resetRequests=[] }) {
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {pending.map(u=>(
-              <div key={u.id} style={{display:"flex",alignItems:"center",gap:12,background:"#fffbeb",border:"1.5px solid #fbbf24",borderRadius:12,padding:"12px 16px"}}>
+              <div key={u.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,background:"#fffbeb",border:"1.5px solid #fbbf24",borderRadius:12,padding:"12px 16px"}}>
                 <UAvatar name={u.displayName} role="teacher" size={42}/>
-                <div style={{flex:1,minWidth:0}}>
+                <div className="urow-info" style={{flex:1,minWidth:0}}>
                   <div style={{fontWeight:700,fontSize:14}}>{u.displayName}</div>
                   <div style={{fontSize:12,color:"var(--TS)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
                 </div>
-                <div style={{display:"flex",gap:7,flexShrink:0}}>
+                <div className="urow-ctl" style={{display:"flex",gap:7,flexShrink:0}}>
                   <button onClick={()=>updateStatus(u.id)} style={{padding:"6px 14px",borderRadius:8,border:"none",background:"#10b981",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"var(--font-th)"}}>อนุมัติ</button>
                   <button onClick={()=>removeUser(u.id)} style={{padding:"6px 12px",borderRadius:8,border:"1.5px solid #f87171",background:"transparent",color:"#ef4444",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"var(--font-th)"}}>ลบ</button>
                 </div>
@@ -2988,7 +3239,7 @@ function UsersTab({ users, resetRequests=[] }) {
               const isSA=u.id==="u_sa1";
               const m=ROLE_META[u.role]||ROLE_META.teacher;
               return (
-                <div key={u.id} style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
+                <div key={u.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
                   <UAvatar name={u.displayName} role={u.role} size={44}/>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontWeight:700,fontSize:14}}>{u.displayName}{isSA&&<span style={{fontSize:10,background:"#fef3c7",color:"#92400e",border:"1px solid #fbbf24",borderRadius:4,padding:"1px 6px",marginLeft:6}}>SYSTEM</span>}</div>
@@ -3002,9 +3253,9 @@ function UsersTab({ users, resetRequests=[] }) {
                       <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
                     </select>
                   )}
-                  {isSA&&<div style={{flexShrink:0}}>{keyBtn(u)}</div>}
+                  {isSA&&<div className="urow-ctl" style={{flexShrink:0}}>{keyBtn(u)}</div>}
                   {!isSA&&(
-                    <div style={{display:"flex",gap:6,flexShrink:0}}>
+                    <div className="urow-ctl" style={{display:"flex",gap:6,flexShrink:0,flexWrap:"wrap"}}>
                       {keyBtn(u)}
                       <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
                       <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
@@ -3046,9 +3297,9 @@ function UsersTab({ users, resetRequests=[] }) {
                     {grouped[grpName].map(u => {
                       const m = ROLE_META.teacher;
                       return (
-                        <div key={u.id} style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
+                        <div key={u.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
                           <UAvatar name={u.displayName} role="teacher" size={44}/>
-                          <div style={{flex:1,minWidth:0}}>
+                          <div className="urow-info" style={{flex:1,minWidth:0}}>
                             <div style={{fontWeight:700,fontSize:14}}>{u.displayName}
                               {u.subjectGroup===SCI_GROUP&&<span style={{marginLeft:6,fontSize:11,fontWeight:700,borderRadius:10,padding:"1px 8px",background:u.subjectTrack==="เทคโนโลยี"?"#EDE9FE":u.subjectTrack?"#DCFCE7":"#FEF3C7",color:u.subjectTrack==="เทคโนโลยี"?"#6D28D9":u.subjectTrack?"#166534":"#92400E"}}>{u.subjectTrack==="เทคโนโลยี"?"💻 เทคโนโลยี":u.subjectTrack?"🔬 วิทยาศาสตร์":"⚠️ ยังไม่ระบุสาขา"}</span>}
                             </div>
@@ -3060,7 +3311,7 @@ function UsersTab({ users, resetRequests=[] }) {
                             <option value="admin">👔 ผู้บริหาร</option>
                             <option value="sysadmin">🔧 ผู้ดูแลระบบ</option>
                           </select>
-                          <div style={{display:"flex",gap:6,flexShrink:0}}>
+                          <div className="urow-ctl" style={{display:"flex",gap:6,flexShrink:0,flexWrap:"wrap"}}>
                             {keyBtn(u)}
                             <button onClick={()=>setModal({user:u})} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #6366f1",background:"#eef2ff",color:"#6366f1",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>✏️</button>
                             <button onClick={()=>removeUser(u.id)} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f87171",background:"#fff1f2",color:"#ef4444",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🗑️</button>
@@ -3104,7 +3355,16 @@ export default function App() {
     try { const saved=localStorage.getItem("sv_currentUser"); return saved?JSON.parse(saved):null; }
     catch(e){ return null; }
   });
-  const [page,         setPage        ] = useState("");
+  // หน้าปัจจุบันเก็บไว้ใน URL (#/summary) — รีเฟรชแล้วอยู่หน้าเดิม และปุ่มย้อนกลับของเบราว์เซอร์ใช้ได้
+  const pageFromHash = () => decodeURIComponent((window.location.hash||"").replace(/^#\/?/,""));
+  const [page, setPageState] = useState(pageFromHash);
+  const setPage = useCallback(p => {
+    setPageState(p);
+    const h = p ? `#/${p}` : "";
+    if(window.location.hash!==h) window.history.pushState(null,"",h||(window.location.pathname+window.location.search));
+    window.scrollTo(0,0);
+  },[]);
+  useEffect(()=>{ const on=()=>setPageState(pageFromHash()); window.addEventListener("popstate",on); return ()=>window.removeEventListener("popstate",on); },[]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const nowHM = () => new Date().toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})+" น.";
   const [clock, setClock] = useState(nowHM);
@@ -3178,21 +3438,21 @@ export default function App() {
    const handleLogin = u => {
     setCurrentUser(u);
     localStorage.setItem("sv_currentUser",JSON.stringify(u));
-    setPage(hasRole(u,"sysadmin")?"dashboard":hasRole(u,"admin")&&!hasRole(u,"teacher")?"summary":"booking");
+    setPage("home");
   };
-    const handleLogout = () => { setCurrentUser(null); localStorage.removeItem("sv_currentUser"); setPage(""); setMobileMenuOpen(false); };
+  const handleLogout = () => { setCurrentUser(null); localStorage.removeItem("sv_currentUser"); setPage(""); setMobileMenuOpen(false); };
 
   const getNav = useCallback(()=>{
     if(!currentUser) return [];
     if(hasRole(currentUser,"sysadmin")) return [
-      ["dashboard","📊","Dashboard"],["summary","📋","สรุปผล"],["evaluate","📝","ประเมิน"],
+      ["home","🏠","หน้าแรก"],["dashboard","📊","Dashboard"],["summary","📋","สรุปผล"],["evaluate","📝","ประเมิน"],
       ["schedule","🗓️","ตาราง"],["users","👥","ผู้ใช้"],["settings","⚙️","ตั้งค่า"],["profile","👤","โปรไฟล์"]
     ];
     if(hasRole(currentUser,"admin")&&!hasRole(currentUser,"teacher")) return [
-      ["dashboard","📊","Dashboard"],["summary","📋","สรุปผล"],["evaluate","📝","ประเมิน"],
+      ["home","🏠","หน้าแรก"],["dashboard","📊","Dashboard"],["summary","📋","สรุปผล"],["evaluate","📝","ประเมิน"],
       ["schedule","🗓️","ตาราง"],["profile","👤","โปรไฟล์"]
     ];
-    const nav=[["booking","📅","จองเวลา"]];
+    const nav=[["home","🏠","หน้าแรก"],["booking","📅","จองเวลา"]];
     if(hasRole(currentUser,"admin")) nav.push(...[["dashboard","📊","Dashboard"],["schedule","🗓️","ตาราง"]]);
     nav.push(["summary","📋","สรุปผล / ผลของฉัน"]);
     if(isEvaluator(currentUser.id,bookings)||hasRole(currentUser,"admin")) nav.push(["evaluate","📝","ประเมิน"]);
@@ -3201,7 +3461,11 @@ export default function App() {
   },[currentUser,bookings]);
 
   const navItems=getNav();
-  const curNav=navItems.find(n=>n[0]===page);
+  // หน้าที่ไม่มีในเมนูของผู้ใช้คนนี้ (หรือยังไม่ได้เลือก) → ไปหน้าแรก แทนการแสดงหน้าว่าง
+  // "evaluate" อาจยังไม่อยู่ในเมนูระหว่างรอข้อมูลการนิเทศ จึงไม่ถือว่าผิด
+  const pageOk = navItems.some(n=>n[0]===page) || (page==="evaluate"&&!!currentUser);
+  const curPage = pageOk ? page : "home";
+  const curNav=navItems.find(n=>n[0]===curPage);
   const termId = termSel ?? defaultTermId(terms);
   const activeTerm = terms.find(t=>t.id===termId)||null;
   const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
@@ -3249,7 +3513,7 @@ export default function App() {
           </div>
           <nav className="side-nav">
             {navItems.map(([id,icon,lb])=>(
-              <button key={id} className={`nav-item${page===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+              <button key={id} className={`nav-item${curPage===id?" active":""}`} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
                 <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
                 {id==="evaluate"&&pendingCount>0&&<span className="nav-badge">{pendingCount}</span>}
                 {id==="users"&&resetReqs.length>0&&<span className="nav-badge" title="คำขอรีเซ็ตรหัสผ่าน">🔑 {resetReqs.length}</span>}
@@ -3273,22 +3537,23 @@ export default function App() {
       <main className={currentUser?"app-content":""} style={currentUser?{maxWidth:1180,margin:"0 auto",padding:"20px 18px 60px"}:undefined}>
         {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
         {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
-        {currentUser&&!currentUser.mustChangePassword&&(<div key={page} className="page-fade">
-          {page==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
-          {page==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
-          {page==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
-          {page==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
-          {page==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
-          {page==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
-          {page==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
-          {page==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
+        {currentUser&&!currentUser.mustChangePassword&&(<div key={curPage} className="page-fade">
+          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} resetCount={resetReqs.length} clock={clock} onGo={setPage}/>}
+          {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
+          {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
+          {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking}/>}
+          {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
+          {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
+          {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
+          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
+          {curPage==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
       </div>
       {currentUser&&(
         <nav className="bottom-nav np" aria-label="เมนูลัด">
           {navItems.slice(0,4).map(([id,icon,lb])=>(
-            <button key={id} className={page===id?"active":""} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
+            <button key={id} className={curPage===id?"active":""} onClick={()=>{setPage(id);setMobileMenuOpen(false);}}>
               <span className="bn-ic">{icon}{id==="evaluate"&&pendingCount>0&&<span className="bn-badge">{pendingCount}</span>}</span>
               <span className="bn-lb">{lb.split(" / ")[0]}</span>
             </button>
