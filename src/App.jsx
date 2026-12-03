@@ -348,6 +348,7 @@ function TermPicker({terms,value,onChange}){
 //  CSS
 // ═══════════════════════════════════════════════
 const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@100..900&family=Sriracha&display=swap');
 .tt-grid{width:100%;min-width:560px;border-collapse:separate;border-spacing:0;font-size:13px}
 .tt-grid th,.tt-grid td{padding:5px;border-bottom:1px solid var(--BD);text-align:center;vertical-align:middle}
 .tt-grid thead th{background:#F8FAFC;font-weight:700;padding:9px 5px;color:#1E293B}
@@ -359,7 +360,6 @@ const CSS = `
 .tt-cell{border:1px solid transparent;border-radius:8px;padding:6px 4px;min-height:40px;display:flex;flex-direction:column;justify-content:center;font-weight:600;line-height:1.3}
 .tt-sub{font-size:10.5px;font-weight:400;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px;margin:0 auto}
 @media (max-width:640px){.tt-grid{min-width:0;font-size:11px}.tt-grid th,.tt-grid td{padding:3px 2px}.tt-grid thead th{padding:7px 2px}.tt-pcol{width:52px!important}.tt-grid tbody th .tt-date{font-size:9.5px}.tt-cell{padding:5px 1px;min-height:34px;border-radius:6px}.tt-sub{max-width:60px;font-size:9.5px}.tt-closed{font-size:9.5px}}
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@300;400;500;600;700;800;900&family=Sriracha&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:var(--font-th);}
 button,input,select,textarea{font-family:inherit;}
