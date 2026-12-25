@@ -1,11 +1,9 @@
 rules_version = '2';
 
 // Firestore Security Rules — ระบบนิเทศการสอน
+// ใช้คู่กับ Firebase Authentication: เอกสาร sv_users/{uid} มี uid ตรงกับบัญชี Auth
 // วิธีใช้: Firebase Console → Firestore Database → Rules → วางทั้งไฟล์นี้ → Publish
-//
-// ข้อจำกัด: ระบบยังไม่ใช้ Firebase Authentication จึงแยกไม่ได้ว่าใครเป็นครู/ผู้บริหาร/ผู้ดูแลระบบ
-// rules ชุดนี้จึง "ตรวจรูปแบบข้อมูล + ปิดส่วนที่ไม่ได้ใช้" เพื่อกันข้อมูลเสีย/ถูกทำลายเป็นวงกว้าง
-// แต่ยังกันคนที่ตั้งใจอ่านหรือแก้ข้อมูลทีละรายการไม่ได้ — ต้องย้ายไป Firebase Authentication จึงจะปิดได้จริง
+// (ก่อน Publish ครั้งแรก ต้องย้ายบัญชีตาม docs/auth-migration.md)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,17 +13,31 @@ service cloud.firestore {
     function isDate(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     function unchanged(k) { return request.resource.data.get(k, null) == resource.data.get(k, null); }
 
-    // ── การตั้งค่าระบบ: อนุญาตเฉพาะคีย์ที่ระบบใช้ และห้ามลบ ──
+    // ── ตัวตนและบทบาท ──
+    function signedIn() { return request.auth != null; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/sv_users/$(request.auth.uid)); }
+    function me() { return get(/databases/$(database)/documents/sv_users/$(request.auth.uid)).data; }
+    function myRoles() {
+      return me().get('roles', []).size() > 0 ? me().get('roles', []) : [me().get('role', '')];
+    }
+    function isSys() { return hasProfile() && myRoles().hasAny(['sysadmin']); }
+    // สมาชิกที่ใช้งานได้ = ได้รับอนุมัติแล้ว หรือเป็นผู้ดูแลระบบ
+    function isMember() { return hasProfile() && (me().get('approved', false) == true || myRoles().hasAny(['sysadmin'])); }
+
+    // ── การตั้งค่าระบบ ──
+    // settings (ชื่อโรงเรียน โลโก้ โดเมน ภาคเรียน) ต้องอ่านได้ก่อนเข้าสู่ระบบ
     match /sv_config/{key} {
-      allow read: if true;
-      allow create, update: if key in ['settings', 'structure', 'blockedDates', 'timetable', 'timetableExceptions']
+      allow get: if key == 'settings' || isMember();
+      allow list: if isMember();
+      allow create, update: if isSys()
+                            && key in ['settings', 'structure', 'blockedDates', 'timetable', 'timetableExceptions']
                             && request.resource.data.keys().hasOnly(['value']);
       allow delete: if false;
     }
 
     // ── รายการจองนิเทศ ──
     function validBooking(d) {
-      return str(d.teacherId, 64) && d.teacherId.size() > 0
+      return str(d.teacherId, 128) && d.teacherId.size() > 0
           && isDate(d.date)
           && str(d.time, 60)
           && optStr(d, 'subject', 200)
@@ -33,13 +45,27 @@ service cloud.firestore {
           && (!('evals' in d) || d.evals is map)
           && d.keys().size() <= 40;
     }
+    function isCommittee(b) {
+      return request.auth.uid in [b.get('adminId', ''), b.get('teacher1Id', ''), b.get('teacher2Id', '')];
+    }
+    // กรรมการแก้ได้เฉพาะผลประเมินของตัวเองในรายการที่ตนเป็นกรรมการ
+    function onlyMyEval() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['evals'])
+          && request.resource.data.evals.diff(resource.data.get('evals', {})).affectedKeys().hasOnly([request.auth.uid]);
+    }
     match /sv_bookings/{id} {
-      allow read: if true;
-      allow create: if validBooking(request.resource.data) && request.resource.data.get('id', id) == id;
-      // แก้กรรมการ/ผลประเมินได้ แต่ห้ามเปลี่ยนเจ้าของรายการ วัน คาบ และเวลาที่สร้าง
-      allow update: if validBooking(request.resource.data)
-                    && unchanged('teacherId') && unchanged('date') && unchanged('time') && unchanged('createdAt');
-      allow delete: if true;
+      allow read: if isMember();
+      // ครูจองได้เฉพาะของตัวเองและยังไม่มีผลประเมิน ส่วนผู้ดูแลระบบจองแทนได้
+      allow create: if isMember()
+                    && validBooking(request.resource.data)
+                    && request.resource.data.get('id', id) == id
+                    && (isSys() || (request.resource.data.teacherId == request.auth.uid
+                                    && request.resource.data.get('evals', {}).size() == 0));
+      allow update: if isMember()
+                    && validBooking(request.resource.data)
+                    && unchanged('teacherId') && unchanged('date') && unchanged('time') && unchanged('createdAt')
+                    && (isSys() || (isCommittee(resource.data) && onlyMyEval()));
+      allow delete: if isSys() || (isMember() && resource.data.teacherId == request.auth.uid);
     }
 
     // ── ผู้ใช้ ──
@@ -49,32 +75,43 @@ service cloud.firestore {
           && (!('role' in d) || d.role in ['teacher', 'admin', 'sysadmin'])
           && (!('roles' in d) || (d.roles is list && d.roles.size() <= 3 && d.roles.hasOnly(['teacher', 'admin', 'sysadmin'])))
           && (!('approved' in d) || d.approved is bool)
-          && (!('password' in d) || (d.password is string && d.password.size() >= 4 && d.password.size() <= 100))
           && (!('mustChangePassword' in d) || d.mustChangePassword is bool)
           && optStr(d, 'subjectGroup', 100)
           && optStr(d, 'subjectTrack', 50)
           && d.keys().size() <= 20;
     }
     match /sv_users/{uid} {
-      allow read: if true;   // หน้า login ยังต้องอ่านรายชื่อผู้ใช้
-      allow create: if validUser(request.resource.data) && 'password' in request.resource.data;
+      // อ่านของตัวเองได้เสมอ (ใช้ตรวจสถานะอนุมัติ) ของคนอื่นต้องเป็นสมาชิก
+      allow get: if (signedIn() && request.auth.uid == uid) || isMember();
+      allow list: if isMember();
+      // สมัครเอง: ได้เฉพาะบทบาทครู และต้องรออนุมัติ
+      allow create: if signedIn() && request.auth.uid == uid
+                    && validUser(request.resource.data)
+                    && request.resource.data.keys().hasOnly(['email', 'displayName', 'role', 'approved', 'createdAt'])
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.role == 'teacher'
+                    && request.resource.data.approved == false;
+      // ผู้ดูแลระบบแก้ได้ (อีเมลและรหัสผ่านเปลี่ยนผ่าน api/users เท่านั้น)
+      // เจ้าของบัญชีแก้ได้เฉพาะชื่อ และปลดสถานะ "ต้องตั้งรหัสใหม่"
       // บัญชีผู้ดูแลระบบหลัก (u_sa1) ต้องคงบทบาทผู้ดูแลระบบไว้เสมอ
       allow update: if validUser(request.resource.data)
-                    && (uid != 'u_sa1' || request.resource.data.get('role', '') == 'sysadmin');
-      allow delete: if uid != 'u_sa1';
+                    && unchanged('email') && unchanged('password')
+                    && (uid != 'u_sa1' || request.resource.data.get('role', '') == 'sysadmin')
+                    && (isSys() || (isMember() && request.auth.uid == uid
+                                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'mustChangePassword'])
+                                    && (unchanged('mustChangePassword') || request.resource.data.mustChangePassword == false)));
+      // ลบผ่าน api/users เพื่อให้บัญชี Auth ถูกลบพร้อมกัน
+      allow delete: if false;
     }
 
-    // ── คำขอรีเซ็ตรหัสผ่าน (ส่งจากหน้า login) ──
+    // ── คำขอรีเซ็ตรหัสผ่าน (ส่งจากหน้า login โดยยังไม่เข้าสู่ระบบ) ──
     match /sv_resetRequests/{rid} {
-      allow read: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['email', 'userId', 'displayName', 'note', 'createdAt'])
+      allow read, delete: if isSys();
+      allow create, update: if request.resource.data.keys().hasOnly(['email', 'note', 'createdAt'])
                             && str(request.resource.data.email, 120)
                             && rid == 'rr_' + request.resource.data.email.lower().replace('[^a-z0-9]', '_')
-                            && str(request.resource.data.userId, 64)
-                            && optStr(request.resource.data, 'displayName', 120)
                             && optStr(request.resource.data, 'note', 200)
                             && str(request.resource.data.createdAt, 40);
-      allow delete: if true;
     }
 
     // collection อื่นทั้งหมด: ปิด (ไม่มี match = ไม่อนุญาต)

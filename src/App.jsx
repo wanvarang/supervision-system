@@ -2,8 +2,13 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { initializeApp } from "firebase/app";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, onSnapshot, query, where
+  collection, onSnapshot, query, where, connectFirestoreEmulator
 } from "firebase/firestore";
+import {
+  getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword,
+  createUserWithEmailAndPassword, signOut, updatePassword,
+  reauthenticateWithCredential, EmailAuthProvider
+} from "firebase/auth";
 import { TIMETABLE, TIMETABLE_TERM } from "./timetable.js";
 
 // ═══════════════════════════════════════════════
@@ -20,6 +25,36 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig);
 const db  = getFirestore(app);
+const auth = getAuth(app);
+// ทดสอบในเครื่องกับ Firebase Emulator (ตั้ง VITE_USE_EMULATORS=1)
+if (import.meta.env.VITE_USE_EMULATORS) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings:true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+const MIN_PASSWORD = 6;
+// งานจัดการบัญชีของผู้ดูแลระบบ (เพิ่ม/ลบ/ตั้งรหัส/เปลี่ยนอีเมล) ทำฝั่งเซิร์ฟเวอร์ — ดู api/users.js
+const adminApi = async (action, data) => {
+  const token = await auth.currentUser.getIdToken();
+  const res = await fetch("/api/users", {
+    method:"POST",
+    headers:{ "Content-Type":"application/json", Authorization:`Bearer ${token}` },
+    body: JSON.stringify({ action, ...data }),
+  });
+  const out = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(out.error || `เรียกเซิร์ฟเวอร์ไม่สำเร็จ (${res.status})`);
+  return out;
+};
+const authErrorText = e => ({
+  "auth/invalid-credential":"อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+  "auth/wrong-password":"อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+  "auth/user-not-found":"อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+  "auth/invalid-email":"รูปแบบอีเมลไม่ถูกต้อง",
+  "auth/email-already-in-use":"อีเมลนี้มีในระบบแล้ว",
+  "auth/weak-password":`รหัสผ่านต้องมีอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`,
+  "auth/too-many-requests":"ลองผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่",
+  "auth/network-request-failed":"เชื่อมต่ออินเทอร์เน็ตไม่ได้",
+  "auth/requires-recent-login":"กรุณาออกจากระบบแล้วเข้าใหม่ ก่อนเปลี่ยนรหัสผ่าน",
+}[e?.code] || "เกิดข้อผิดพลาด กรุณาลองใหม่");
 
 const cfgRef   = (key) => doc(db, "sv_config", key);
 const bkCol    = () => collection(db, "sv_bookings");
@@ -693,7 +728,7 @@ function DonutChart({segments,size=140,thickness=16,centerLabel,centerSub}){
 // ═══════════════════════════════════════════════
 //  LOGIN & REGISTER
 // ═══════════════════════════════════════════════
-function LoginPage({users,settings,onLogin}){
+function LoginPage({settings}){
   const [mode, setMode] = useState("login"); // login | register | forgot
   const isRegister = mode==="register", isForgot = mode==="forgot";
   const setIsRegister = v => setMode(v?"register":"login");
@@ -707,15 +742,20 @@ function LoginPage({users,settings,onLogin}){
   const [agreed, setAgreed] = useState(false);
   const domain=settings.domain||DEFAULT_DOMAIN;
 
-  const doLogin=()=>{
+  const profileRef = user => doc(db,"sv_users",user.uid);
+
+  const doLogin=async()=>{
     const em=email.trim().toLowerCase();
     if(!em){setErr("กรุณากรอกอีเมล");return;}
     if(!pw){setErr("กรุณากรอกรหัสผ่าน");return;}
-    const u=users.find(u=>u.email.toLowerCase()===em);
-    if(!u){setErr("ไม่พบอีเมลนี้ในระบบ กรุณาลงทะเบียน");return;}
-    if(u.password!==pw){setErr("รหัสผ่านไม่ถูกต้อง");return;}
-    if(!u.approved && u.role !== "sysadmin"){setErr("บัญชียังไม่ได้รับการอนุมัติ กรุณารอผู้ดูแลระบบ");return;}
-    onLogin(u);
+    try {
+      const { user } = await signInWithEmailAndPassword(auth, em, pw);
+      const me = (await getDoc(profileRef(user))).data();
+      if(!me || (!me.approved && !hasRole(me,"sysadmin"))){
+        await signOut(auth);
+        setErr(me ? "บัญชียังไม่ได้รับการอนุมัติ กรุณารอผู้ดูแลระบบ" : "ไม่พบข้อมูลผู้ใช้ กรุณาลงทะเบียน หรือติดต่อผู้ดูแลระบบ");
+      }
+    } catch (error) { setErr(authErrorText(error)); }
   };
 
   const doRegister=async()=>{
@@ -723,27 +763,32 @@ function LoginPage({users,settings,onLogin}){
     if(!displayName.trim()){setErr("กรุณากรอกชื่อ-สกุล");return;}
     if(!em){setErr("กรุณากรอกอีเมล");return;}
     if(!em.endsWith("@"+domain)){setErr(`อีเมลต้องเป็น @${domain} เท่านั้น`);return;}
-    if(pw.length<4){setErr("รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร");return;}
+    if(pw.length<MIN_PASSWORD){setErr(`รหัสผ่านต้องมีอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`);return;}
     if(!agreed){setErr("กรุณายอมรับเงื่อนไขการใช้งาน");return;}
-    if(users.find(u=>u.email.toLowerCase()===em)){setErr("อีเมลนี้มีในระบบแล้ว");return;}
     try {
-      const newId = uid();
-      await setDoc(doc(getFirestore(), "sv_users", newId), {
-        email: em, displayName: displayName.trim(), password: pw,
+      let user;
+      try { ({ user } = await createUserWithEmailAndPassword(auth, em, pw)); }
+      catch (error) {
+        // สมัครค้างไว้ (มีบัญชีแต่ยังไม่มีข้อมูลผู้ใช้) → ลงทะเบียนต่อได้ถ้ารหัสถูก
+        if(error.code!=="auth/email-already-in-use") throw error;
+        ({ user } = await signInWithEmailAndPassword(auth, em, pw).catch(()=>{ throw error; }));
+        if((await getDoc(profileRef(user))).exists()){ await signOut(auth); throw error; }
+      }
+      await setDoc(profileRef(user), {
+        email: em, displayName: displayName.trim(),
         role: "teacher", approved: false, createdAt: new Date().toISOString()
       });
+      await signOut(auth);
       setMsg("ลงทะเบียนสำเร็จ! กรุณารอผู้ดูแลระบบอนุมัติบัญชี");
       setIsRegister(false); setErr(""); setPw(""); setAgreed(false);
-    } catch (error) { setErr("เกิดข้อผิดพลาดในการลงทะเบียน"); }
+    } catch (error) { setErr(authErrorText(error)); }
   };
 
   const doForgot = async () => {
     const em=email.trim().toLowerCase();
     if(!em){setErr("กรุณากรอกอีเมลที่ใช้เข้าสู่ระบบ");return;}
-    const u=users.find(x=>(x.email||"").toLowerCase()===em);
-    if(!u){setErr("ไม่พบอีเมลนี้ในระบบ");return;}
     try {
-      await setDoc(rrRef(rrIdOf(em)),{email:em,userId:u.id,displayName:u.displayName||"",note:note.trim().slice(0,200),createdAt:new Date().toISOString()});
+      await setDoc(rrRef(rrIdOf(em)),{email:em,note:note.trim().slice(0,200),createdAt:new Date().toISOString()});
     } catch { setErr("ส่งคำขอไม่สำเร็จ กรุณาลองใหม่ หรือติดต่อผู้ดูแลระบบโดยตรง"); return; }
     setMode("login"); setNote(""); setErr("");
     setMsg("ส่งคำขอแล้ว — ผู้ดูแลระบบจะตั้งรหัสผ่านชั่วคราวและแจ้งให้ทราบ เมื่อเข้าสู่ระบบด้วยรหัสชั่วคราว ระบบจะให้ตั้งรหัสใหม่");
@@ -1269,7 +1314,7 @@ function DashboardPage({bookings,users,structure,settings,term,termPicker}){
 // [ส่วนที่เหลือทั้งหมด: EvaluateTab, ScheduleSummary, BookingPage, SummaryPage, SettingsPage, ProfileTab, UAvatar, UserModal, USection, UsersTab, App]
 // ให้ใช้โค้ดต้นฉบับ เพราะเปลี่ยนแต่ฟังก์ชัน calcAvgScore เท่านั้น
 
-function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=[],term,termPicker,onTermChange,onSaveBooking}){
+function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=[],term,termPicker,onTermChange,onSaveEval}){
   const [selected, setSelected] = useState(null);
   const [scores, setScores] = useState({});
   const [strengthComments, setStrengthComments] = useState("");
@@ -1328,19 +1373,12 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
     const evaluatorName = proxy ? (evalStatusList(selected).find(e=>e.id===viewAs)?.name||"ผู้ทรงคุณวุฒิ") : currentUser.displayName;
     setSaving(true);
     try {
-      const updated = {
-        ...selected,
-        evals:{
-          ...selected.evals,
-          [evaluatorId]:{
-            scores,strengthComments,improveComments,submitted:true,
-            evaluatorName,
-            submittedAt:new Date().toISOString(),
-            ...(proxy?{enteredBy:currentUser.displayName,enteredById:currentUser.id}:{})
-          }
-        }
-      };
-      await onSaveBooking(updated);
+      await onSaveEval(selected.id, evaluatorId, {
+        scores,strengthComments,improveComments,submitted:true,
+        evaluatorName,
+        submittedAt:new Date().toISOString(),
+        ...(proxy?{enteredBy:currentUser.displayName,enteredById:currentUser.id}:{})
+      });
       setMsg({t:"s",s:"✅ บันทึกการประเมินเรียบร้อยแล้ว"});
       setSelected(null);
     } catch(e){setMsg({t:"e",s:"เกิดข้อผิดพลาด"});}
@@ -3378,16 +3416,17 @@ function ProfileTab({ currentUser }) {
   const changePassword = async () => {
     setPwErr(""); setPwMsg("");
     if (!curPw) { setPwErr("กรุณากรอกรหัสผ่านปัจจุบัน"); return; }
-    if (curPw !== currentUser.password) { setPwErr("รหัสผ่านปัจจุบันไม่ถูกต้อง"); return; }
-    if (newPw.length < 4) { setPwErr("รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร"); return; }
+    if (newPw.length < MIN_PASSWORD) { setPwErr(`รหัสผ่านใหม่ต้องมีอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`); return; }
     if (newPw !== cfmPw) { setPwErr("รหัสผ่านใหม่ไม่ตรงกัน"); return; }
     setSavingPw(true);
     try {
-      await updateDoc(userRef(currentUser.id), { password: newPw });
+      await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, curPw));
+      await updatePassword(auth.currentUser, newPw);
+      if (currentUser.mustChangePassword) await updateDoc(userRef(currentUser.id), { mustChangePassword:false });
       setPwMsg("✅ เปลี่ยนรหัสผ่านสำเร็จแล้ว");
       setCurPw(""); setNewPw(""); setCfmPw("");
       setTimeout(() => setPwMsg(""), 3000);
-    } catch (e) { setPwErr("เกิดข้อผิดพลาด กรุณาลองใหม่"); }
+    } catch (e) { setPwErr(e.code==="auth/invalid-credential"||e.code==="auth/wrong-password" ? "รหัสผ่านปัจจุบันไม่ถูกต้อง" : authErrorText(e)); }
     setSavingPw(false);
   };
 
@@ -3420,14 +3459,14 @@ function ProfileTab({ currentUser }) {
             <button onClick={()=>setShowPw(!showPw)} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:17,padding:0,lineHeight:1}}>{showPw?"🙈":"👁️"}</button>
           </div>
         </div>
-        <div className="frow"><label className="flbl">รหัสผ่านใหม่</label><input className="inp" type={showPw?"text":"password"} value={newPw} onChange={e=>{setNewPw(e.target.value);setPwErr("");}} placeholder="อย่างน้อย 4 ตัวอักษร"/></div>
+        <div className="frow"><label className="flbl">รหัสผ่านใหม่</label><input className="inp" type={showPw?"text":"password"} value={newPw} onChange={e=>{setNewPw(e.target.value);setPwErr("");}} placeholder="อย่างน้อย 6 ตัวอักษร"/></div>
         <div className="frow"><label className="flbl">ยืนยันรหัสผ่านใหม่</label>
           <input className="inp" type={showPw?"text":"password"} value={cfmPw}
             onChange={e=>{setCfmPw(e.target.value);setPwErr("");}}
             style={{borderColor:cfmPw&&newPw&&cfmPw!==newPw?"#ef4444":"var(--BD)"}}
             onKeyDown={e=>e.key==="Enter"&&changePassword()}/>
         </div>
-        {newPw.length>0&&<div style={{fontSize:12,marginBottom:12,color:newPw.length<4?"#ef4444":newPw.length<8?"#f59e0b":"#10b981"}}>{newPw.length<4?"⚠️ สั้นเกินไป":newPw.length<8?"🟡 ปานกลาง":"🟢 แข็งแกร่ง"}</div>}
+        {newPw.length>0&&<div style={{fontSize:12,marginBottom:12,color:newPw.length<MIN_PASSWORD?"#ef4444":newPw.length<8?"#f59e0b":"#10b981"}}>{newPw.length<MIN_PASSWORD?"⚠️ สั้นเกินไป":newPw.length<8?"🟡 ปานกลาง":"🟢 แข็งแกร่ง"}</div>}
         {pwErr&&<div style={{background:"#FEE2E2",color:"#991B1B",borderRadius:8,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>⚠️ {pwErr}</div>}
         {pwMsg&&<div style={{background:"#D1FAE5",color:"#065F46",borderRadius:8,padding:"9px 13px",marginBottom:12,fontSize:13,fontWeight:600}}>{pwMsg}</div>}
         <button onClick={changePassword} disabled={savingPw} style={{width:"100%",padding:"11px",borderRadius:9,border:"none",background:savingPw?"#94a3b8":"#6366f1",color:"#fff",fontWeight:700,fontSize:14,cursor:savingPw?"wait":"pointer",fontFamily:"var(--font-th)"}}>
@@ -3444,12 +3483,13 @@ function ForceChangePassword({ currentUser, onLogout }) {
   const [err,setErr]=useState(""), [saving,setSaving]=useState(false);
   const save = async () => {
     setErr("");
-    if(pw1.length<4){setErr("รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร");return;}
-    if(pw1===currentUser.password){setErr("กรุณาตั้งรหัสใหม่ที่ไม่ใช่รหัสชั่วคราว");return;}
+    if(pw1.length<MIN_PASSWORD){setErr(`รหัสผ่านใหม่ต้องมีอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`);return;}
     if(pw1!==pw2){setErr("รหัสผ่านทั้งสองช่องไม่ตรงกัน");return;}
     setSaving(true);
-    try { await updateDoc(userRef(currentUser.id),{password:pw1,mustChangePassword:false}); }
-    catch { setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
+    try {
+      await updatePassword(auth.currentUser, pw1);
+      await updateDoc(userRef(currentUser.id),{mustChangePassword:false});
+    } catch (e) { setErr(authErrorText(e)); setSaving(false); }
   };
   return (
     <div className="card" style={{maxWidth:440,margin:"40px auto"}}>
@@ -3458,7 +3498,7 @@ function ForceChangePassword({ currentUser, onLogout }) {
       <p style={{fontSize:13,color:"var(--TS)",textAlign:"center",marginBottom:18}}>คุณเข้าสู่ระบบด้วยรหัสผ่านชั่วคราว กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน</p>
       <div className="frow"><label className="flbl">รหัสผ่านใหม่</label>
         <div style={{position:"relative"}}>
-          <input className="inp" type={show?"text":"password"} value={pw1} onChange={e=>{setPw1(e.target.value);setErr("");}} placeholder="อย่างน้อย 4 ตัวอักษร" autoComplete="new-password" style={{paddingRight:44}}/>
+          <input className="inp" type={show?"text":"password"} value={pw1} onChange={e=>{setPw1(e.target.value);setErr("");}} placeholder="อย่างน้อย 6 ตัวอักษร" autoComplete="new-password" style={{paddingRight:44}}/>
           <button type="button" onClick={()=>setShow(!show)} aria-label={show?"ซ่อนรหัสผ่าน":"แสดงรหัสผ่าน"} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:16,padding:0,lineHeight:1}}>{show?"🙈":"👁️"}</button>
         </div>
       </div>
@@ -3521,7 +3561,7 @@ function UserModal({ user, onClose, onSave }) {
         <div style={{padding:"22px 24px",display:"flex",flexDirection:"column",gap:14}}>
           <div><label style={lbl}>ชื่อ-นามสกุล *</label><input style={inp} value={form.displayName} onChange={set("displayName")} placeholder="ชื่อ นามสกุล"/></div>
           <div><label style={lbl}>อีเมล *</label><input style={inp} type="email" value={form.email} onChange={set("email")} placeholder="example@school.ac.th"/></div>
-          {!isEdit&&<div><label style={lbl}>รหัสผ่านเริ่มต้น</label><input style={inp} type="password" value={form.password} onChange={set("password")} placeholder="อย่างน้อย 4 ตัวอักษร"/></div>}
+          {!isEdit&&<div><label style={lbl}>รหัสผ่านเริ่มต้น</label><input style={inp} type="password" value={form.password} onChange={set("password")} placeholder="อย่างน้อย 6 ตัวอักษร"/></div>}
           <div>
             <label style={lbl}>บทบาท</label>
             <div style={{display:"flex",flexDirection:"column",gap:6,padding:"10px 12px",border:"1.5px solid var(--BD)",borderRadius:8}}>
@@ -3594,25 +3634,27 @@ function UsersTab({ users, resetRequests=[] }) {
     if(!confirm(`ตั้งรหัสผ่านชั่วคราวใหม่ให้ ${u.displayName}?\nรหัสเดิมจะใช้ไม่ได้ทันที`)) return;
     const temp = genTempPassword();
     try {
-      await updateDoc(userRef(u.id),{password:temp,mustChangePassword:true});
+      await adminApi("setPassword",{id:u.id,password:temp});
       const rid = req?.id || rrIdOf(u.email||"");
       if(req || resetRequests.some(r=>r.id===rid)) await deleteDoc(rrRef(rid));
       setResetDone({user:u,temp});
-    } catch { alert("รีเซ็ตไม่สำเร็จ กรุณาลองใหม่"); }
+    } catch (e) { alert("รีเซ็ตไม่สำเร็จ: " + e.message); }
   };
   const keyBtn = u => <button onClick={()=>resetPassword(u)} title="รีเซ็ตรหัสผ่าน" aria-label={`รีเซ็ตรหัสผ่าน ${u.displayName}`} style={{padding:"6px 10px",borderRadius:8,border:"1.5px solid #f59e0b",background:"#fffbeb",color:"#b45309",fontSize:13,cursor:"pointer",fontWeight:700,fontFamily:"var(--font-th)"}}>🔑</button>;
   const updateStatus = id => updateDoc(userRef(id),{approved:true});
   const updateRole   = (id,role) => updateDoc(userRef(id),{role,roles:[role]});
-  const removeUser   = id => { if(confirm("ยืนยันการลบผู้ใช้งานรายนี้?")) deleteDoc(userRef(id)); };
+  const removeUser   = id => { if(confirm("ยืนยันการลบผู้ใช้งานรายนี้?")) adminApi("remove",{id}).catch(e=>alert("ลบไม่สำเร็จ: "+e.message)); };
   const handleSave = async ({ id, displayName, email, roles, password, subjectGroup, subjectTrack }) => {
     const ra = Array.isArray(roles) && roles.length ? roles : ["teacher"];
     const sg = ra.includes("teacher") ? (subjectGroup||"") : "";
     const st = sg===SCI_GROUP ? (subjectTrack||"") : "";
     if(id) {
-      await updateDoc(userRef(id), { displayName, email, roles: ra, role: ra[0], subjectGroup: sg, subjectTrack: st });
+      const em = email.trim().toLowerCase();
+      if(em!==(users.find(u=>u.id===id)?.email||"")) await adminApi("setEmail",{id,email:em});
+      await updateDoc(userRef(id), { displayName, roles: ra, role: ra[0], subjectGroup: sg, subjectTrack: st });
     } else {
-      const newId = uid();
-      await setDoc(doc(db,"sv_users",newId), { email:email.trim().toLowerCase(), displayName:displayName.trim(), password:password||"school1234", roles:ra, role:ra[0], subjectGroup:sg, subjectTrack:st, approved:true, createdAt:new Date().toISOString() });
+      if((password||"").length<MIN_PASSWORD) throw new Error(`กรุณาตั้งรหัสผ่านเริ่มต้นอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`);
+      await adminApi("create",{ email, displayName, password, roles:ra, subjectGroup:sg, subjectTrack:st });
     }
   };
   const pending  = users.filter(u=>!u.approved&&u.role!=="sysadmin");
@@ -3648,7 +3690,7 @@ function UsersTab({ users, resetRequests=[] }) {
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             {[...resetRequests].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).map(r=>{
-              const u=users.find(x=>x.id===r.userId)||users.find(x=>(x.email||"").toLowerCase()===r.email);
+              const u=users.find(x=>(x.email||"").toLowerCase()===r.email);
               return (
                 <div key={r.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#FFF7F7",border:"1.5px solid #FECACA",borderRadius:12,padding:"12px 16px"}}>
                   <UAvatar name={u?.displayName||r.email} role={getPrimaryRole(u)} size={42}/>
@@ -3812,10 +3854,10 @@ function UsersTab({ users, resetRequests=[] }) {
 // ═══════════════════════════════════════════════
 export default function App() {
   const [loaded,       setLoaded      ] = useState(false);
-  const [currentUser,  setCurrentUser ] = useState(()=>{
-    try { const saved=localStorage.getItem("sv_currentUser"); return saved?JSON.parse(saved):null; }
-    catch(e){ return null; }
-  });
+  // undefined = กำลังตรวจ, null = ยังไม่เข้าสู่ระบบ / ไม่มีข้อมูลผู้ใช้
+  const [authUser, setAuthUser] = useState(undefined);
+  const [profile,  setProfile ] = useState(undefined);
+  const [booted,   setBooted  ] = useState(false);
   // หน้าปัจจุบันเก็บไว้ใน URL (#/summary) — รีเฟรชแล้วอยู่หน้าเดิม และปุ่มย้อนกลับของเบราว์เซอร์ใช้ได้
   const pageFromHash = () => decodeURIComponent((window.location.hash||"").replace(/^#\/?/,""));
   const [page, setPageState] = useState(pageFromHash);
@@ -3835,48 +3877,60 @@ export default function App() {
   const [structure,    setStructure   ] = useState(DEF_STRUCTURE);
   const [bookings,     setBookings    ] = useState([]);
   const [blockedDates, setBlockedDates] = useState([]);
-  const [users,        setUsers       ] = useState([]);
+  const [usersRaw,     setUsers       ] = useState([]);
   const [ttDoc,        setTtDoc       ] = useState(null);
   const [ttExc,        setTtExc       ] = useState([]);
   const [resetReqsRaw, setResetReqs   ] = useState([]);
 
   useEffect(()=>{
+    localStorage.removeItem("sv_currentUser"); // ข้อมูลเซสชันแบบเก่า (มีรหัสผ่านค้างอยู่)
+    return onAuthStateChanged(auth, u=>{ setProfile(u?undefined:null); setAuthUser(u); });
+  },[]);
+  useEffect(()=>{
+    if(!authUser) return;
+    return onSnapshot(userRef(authUser.uid),
+      snap=>setProfile(snap.exists()?{...snap.data(),id:snap.id}:null),
+      ()=>setProfile(null));
+  },[authUser]);
+  // ใช้งานได้เมื่ออนุมัติแล้ว (หรือเป็นผู้ดูแลระบบ) — ตรงกับ isMember() ใน firestore.rules
+  const currentUser = authUser && profile && profile.id===authUser.uid && (profile.approved||hasRole(profile,"sysadmin")) ? profile : null;
+  const memberId = currentUser?.id;
+  const users = memberId ? usersRaw : [];
+
+  // settings อ่านได้ก่อนเข้าสู่ระบบ ส่วนที่เหลือต้องเป็นสมาชิก
+  useEffect(()=>{
     (async()=>{
-      try {
-        const [s,st,bd,td,te] = await Promise.all([fsGet("settings"),fsGet("structure"),fsGet("blockedDates"),fsGet("timetable"),fsGet("timetableExceptions")]);
-        if(s)  setSettings(s);
-        if(st) setStructure(st);
-        if(bd) setBlockedDates(normBlocked(bd));
-        if(td) setTtDoc(td);
-        if(Array.isArray(te)) setTtExc(te);
-      } catch(e){ console.error(e); }
+      const keys = memberId ? ["settings","structure","blockedDates","timetable","timetableExceptions"] : ["settings"];
+      const [s,st,bd,td,te] = await Promise.all(keys.map(fsGet));
+      if(s)  setSettings(s);
+      if(st) setStructure(st);
+      if(bd) setBlockedDates(normBlocked(bd));
+      if(td) setTtDoc(td);
+      if(Array.isArray(te)) setTtExc(te);
       setLoaded(true);
     })();
-  },[]);
+  },[memberId]);
 
   const terms = settings.terms||[];
   const earliestTermStart = terms.reduce((m,t)=>t.start&&t.start<m?t.start:m, getStartOfAcademicYear());
   useEffect(()=>{
-    const startDate = earliestTermStart;
-    const recentBookingsQuery = query(bkCol(), where("date", ">=", startDate));
+    if(!memberId) return;
+    const recentBookingsQuery = query(bkCol(), where("date", ">=", earliestTermStart));
     const unsub = onSnapshot(recentBookingsQuery, (snap)=>{
       const bks=snap.docs.map(d=>({...d.data(),id:d.id}));
       bks.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));
       setBookings(bks);
-    });
-    return ()=>unsub();
-  },[earliestTermStart]);
+    }, e=>console.error(e));
+    return ()=>{ unsub(); setBookings([]); };
+  },[memberId,earliestTermStart]);
 
   useEffect(()=>{
-    const unsub = onSnapshot(usersCol(),(snap)=>{
-      const us=snap.docs.map(d=>({id:d.id,...d.data()}));
-      if(us.length===0&&loaded){
-        setDoc(doc(db,"sv_users","u_sa1"),{email:"sysadmin@banmi.ac.th",displayName:"ผู้ดูแลระบบ",role:"sysadmin",password:"admin",approved:true,createdAt:new Date().toISOString()});
-      } else { setUsers(us); }
-            if(currentUser){ const me=us.find(u=>u.id===currentUser.id); if(me){ setCurrentUser(me); localStorage.setItem("sv_currentUser",JSON.stringify(me)); } }
-    });
-    return ()=>unsub();
-  },[loaded,currentUser?.id]);
+    if(!memberId) return;
+    const unsub = onSnapshot(usersCol(),
+      snap=>setUsers(snap.docs.map(d=>({...d.data(),id:d.id}))),
+      e=>console.error(e));
+    return ()=>{ unsub(); setUsers([]); };
+  },[memberId]);
 
   const isSysAdmin = hasRole(currentUser,"sysadmin");
   useEffect(()=>{
@@ -3889,6 +3943,8 @@ export default function App() {
   const addBooking    = async (nb) => await setDoc(bkRef(nb.id),nb);
   const updateBooking = async (up) => await setDoc(bkRef(up.id),up);
   const deleteBooking = async (id) => await deleteDoc(bkRef(id));
+  // เขียนเฉพาะผลของกรรมการคนนั้น — ไม่ทับผลของคนอื่นที่บันทึกระหว่างเปิดแบบฟอร์มค้างไว้
+  const saveEval = async (bookingId, evaluatorId, data) => await updateDoc(bkRef(bookingId),{[`evals.${evaluatorId}`]:data});
   const saveSettings  = async (s)  => { setSettings(s); await fsSet("settings",s); };
   const saveStructure = async (st) => { setStructure(st); await fsSet("structure",st); };
   const saveBlocked   = async (bd) => { const v=normBlocked(bd); setBlockedDates(v); await fsSet("blockedDates",v); };
@@ -3896,17 +3952,12 @@ export default function App() {
   const saveTtExc     = async (te) => { setTtExc(te); await fsSet("timetableExceptions",te); };
   const tt = useMemo(()=>makeTT(ttDoc,settings.timetableMap,ttExc),[ttDoc,settings.timetableMap,ttExc]);
 
-   const handleLogin = u => {
-    setCurrentUser(u);
-    localStorage.setItem("sv_currentUser",JSON.stringify(u));
-    setPage("home");
-  };
   // เมนู "ตารางสอน" เปิดระบบตารางสอนในแท็บใหม่ ไม่เปลี่ยนหน้าในระบบ
   const goPage = id => {
     if(id==="timetable"){ window.open(settings?.timetableUrl||TIMETABLE_WEB_URL,"_blank","noopener,noreferrer"); return; }
     setPage(id);
   };
-  const handleLogout = () => { setCurrentUser(null); localStorage.removeItem("sv_currentUser"); setPage(""); setMobileMenuOpen(false); };
+  const handleLogout = () => { signOut(auth); setPage(""); setMobileMenuOpen(false); };
 
   const getNav = useCallback(()=>{
     if(!currentUser) return [];
@@ -3936,13 +3987,14 @@ export default function App() {
   const activeTerm = terms.find(t=>t.id===termId)||null;
   const termBookings = bookings.filter(b=>inTerm(b,activeTerm));
   const termPicker = <TermPicker terms={terms} value={activeTerm?activeTerm.id:""} onChange={setTermSel}/>;
+  if(!booted && loaded && authUser!==undefined && profile!==undefined) setBooted(true);
   const extPendingCount = isSysAdmin ? termBookings.filter(b=>b.date<=today()).reduce((n,b)=>n+extPendingOf(b).length,0) : 0;
   const pendingCount=currentUser?termBookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
     (b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
   ).length:0;
 
-  if(!loaded) return(
+  if(!loaded||authUser===undefined||(authUser&&profile===undefined&&!booted)) return(
     <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",fontFamily:"var(--font-th)",backgroundImage:"radial-gradient(circle at 15% 20%,rgba(14,165,233,.35),transparent 40%),radial-gradient(circle at 85% 80%,rgba(37,99,235,.35),transparent 45%),linear-gradient(135deg,#0F1A3D 0%,#1E3A8A 100%)"}}>
       <div style={{background:"#fff",borderRadius:20,padding:"40px 56px",boxShadow:"0 24px 64px rgba(30,58,138,.18)",textAlign:"center",animation:"loginFadeIn .5s ease-out"}}>
         <style>{`@keyframes loginFadeIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}`}</style>
@@ -4002,14 +4054,14 @@ export default function App() {
         </header>
       )}
       <main className={currentUser?"app-content":""} style={currentUser?{maxWidth:1180,margin:"0 auto",padding:"20px 18px 60px"}:undefined}>
-        {!currentUser&&<LoginPage users={users} settings={settings} onLogin={handleLogin}/>}
+        {!currentUser&&<LoginPage settings={settings}/>}
         {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
         {currentUser&&!currentUser.mustChangePassword&&(<div key={curPage} className="page-fade">
           {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={goPage}/>}
           {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
           {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking} blockedDates={blockedDates} tt={tt}/>}
-          {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveBooking={updateBooking}/>}
+          {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveEval={saveEval}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
           {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onUpdateBooking={updateBooking} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}

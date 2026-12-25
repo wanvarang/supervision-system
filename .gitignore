@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# กุญแจ Firebase Admin — ห้าม commit
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
