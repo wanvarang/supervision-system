@@ -107,3 +107,11 @@ test("งานประจำวันทำได้", async () => {
   await assertSucceeds(getDocs(collection(as("sys_aa"), "schools/aa/sv_resetRequests")));
   await assertSucceeds(deleteDoc(doc(as("sys_aa"), "schools/aa/sv_resetRequests/rr_p_x_th")));
 });
+
+test("กรรมการท่านที่ 4 และ 5 ส่งผลประเมินของตนเองได้", async () => {
+  for (const field of ["member4Id", "member5Id"]) {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), "schools/aa/sv_bookings/m"), { ...booking("sys_aa"), [field]: "t_aa", evals: {} }));
+    await assertSucceeds(updateDoc(doc(as("t_aa"), "schools/aa/sv_bookings/m"), { "evals.t_aa": { submitted: true } }));
+    await assertFails(updateDoc(doc(as("t_aa"), "schools/aa/sv_bookings/m"), { subject: "แก้" }));
+  }
+});

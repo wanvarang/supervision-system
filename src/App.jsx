@@ -1,3 +1,4 @@
+import { SEAT_FIELDS, WHO, seatsOf, bookingSeats, seatTag, members, evalIds, vacantSeats, seatCount, isFullyEval, drawnOf, seatData, isDefaultSeats } from "./committee.js";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc,
@@ -9,6 +10,8 @@ import {
   reauthenticateWithCredential, EmailAuthProvider
 } from "firebase/auth";
 import { db, auth } from "./firebase.js";
+import { periodsOf, groupsOf, classLevelsOf, slotLabel, periodNumber, samePeriod, periodCode, MAX_PERIODS } from "./schoolConfig.js";
+import { PeriodsEditor, GroupsEditor, ClassLevelsEditor, CommitteeEditor } from "./SchoolStructure.jsx";
 import { SCHOOL_ID, rememberSchool, forgetSchool, schoolUrl } from "./school.js";
 
 const MIN_PASSWORD = 6;
@@ -61,7 +64,7 @@ const fsGet = async (key) => {
   catch { return null; }
 };
 const fsSet = async (key, val) => {
-  try { await setDoc(cfgRef(key), { value: val }); } catch(e) { console.error(e); }
+  try { await setDoc(cfgRef(key), { value: val }); return true; } catch(e) { console.error(e); return false; }
 };
 
 // ═══════════════════════════════════════════════
@@ -71,31 +74,14 @@ const DEFAULT_DOMAIN = ""; // แต่ละโรงเรียนกำห�
 const TH_MONTHS   = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
 const TH_MONTHS_S = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
 const WEEKDAYS    = ["อา","จ","อ","พ","พฤ","ศ","ส"];
-const TIME_SLOTS  = [
-  "08:20 - 09:10\n(คาบที่ 1)",
-  "09:10 - 10:00\n(คาบที่ 2)",
-  "10:00 - 10:50\n(คาบที่ 3)",
-  "10:50 - 11:40\n(คาบที่ 4)",
-  "11:40 - 12:30\n(คาบที่ 5)",
-  "12:30 - 13:20\n(คาบที่ 6)",
-  "13:20 - 14:10\n(คาบที่ 7)",
-  "14:10 - 15:00\n(คาบที่ 8)",
-  "15:00 - 15:50\n(คาบที่ 9)"
-];
+// คาบเรียน กลุ่มสาระ และระดับชั้น มาจากการตั้งค่าของโรงเรียน — ดู applySchoolConfig
+let TIME_SLOTS = [];
 const ROLES      = { sysadmin:"ผู้ดูแลระบบ", admin:"ผู้บริหาร", teacher:"ครูผู้สอน" };
+const SEAT_MARK  = ["①","②","③","④","⑤"];
 const ROLE_COLOR = { sysadmin:"#be0e0e", admin:"#1E3A8A", teacher:"#166634" };
 
-const SUBJECT_GROUPS = [
-  "ภาษาไทย",
-  "คณิตศาสตร์",
-  "วิทยาศาสตร์และเทคโนโลยี",
-  "สังคมศึกษา ศาสนา และวัฒนธรรม",
-  "สุขศึกษาและพลศึกษา",
-  "ศิลปะ",
-  "การงานอาชีพ",
-  "ภาษาต่างประเทศ",
-  "แนะแนว",
-];
+let SUBJECT_GROUPS = [];
+let CLASS_LEVELS = [];
 
 // ── multi-role helpers ──
 const getRoles       = (u) => { if(!u) return []; if(Array.isArray(u.roles)&&u.roles.length) return u.roles; if(u.role) return [u.role]; return []; };
@@ -112,9 +98,16 @@ const SCI_TRACKS  = ["วิทยาศาสตร์","เทคโนโล�
 const TECH_KEY    = "วิทยาศาสตร์และเทคโนโลยี (ครูเทคโนโลยี)";
 const supervisorKeyOf = u => u?.subjectGroup===SCI_GROUP&&u?.subjectTrack==="เทคโนโลยี" ? TECH_KEY : (u?.subjectGroup||"");
 const groupLabel = u => u?.subjectGroup===SCI_GROUP&&u?.subjectTrack ? `${SCI_GROUP} (${u.subjectTrack})` : (u?.subjectGroup||"");
-const SUPERVISOR_ROWS = SUBJECT_GROUPS.flatMap(g=>g===SCI_GROUP
-  ? [{key:SCI_GROUP,label:`${SCI_GROUP} — ครูวิทยาศาสตร์`},{key:TECH_KEY,label:`${SCI_GROUP} — ครูเทคโนโลยี`}]
-  : [{key:g,label:g}]);
+let SUPERVISOR_ROWS = [];
+const applySchoolConfig = settings => {
+  TIME_SLOTS = periodsOf(settings).map(slotLabel);
+  SUBJECT_GROUPS = groupsOf(settings);
+  CLASS_LEVELS = classLevelsOf(settings);
+  SUPERVISOR_ROWS = SUBJECT_GROUPS.flatMap(g=>g===SCI_GROUP
+    ? [{key:SCI_GROUP,label:`${SCI_GROUP} — ครูวิทยาศาสตร์`},{key:TECH_KEY,label:`${SCI_GROUP} — ครูเทคโนโลยี`}]
+    : [{key:g,label:g}]);
+};
+const roomsOf = level => CLASS_LEVELS.find(l=>l.name===level)?.rooms || [];
 const DEFAULT_GROUP_SUPERVISOR_KEYS = {
   [TECH_KEY]:["ธเนศ","น้อยดี"],
   "คณิตศาสตร์":["ธเนศ","น้อยดี"], "แนะแนว":["ธเนศ","น้อยดี"],
@@ -123,7 +116,7 @@ const DEFAULT_GROUP_SUPERVISOR_KEYS = {
   "วิทยาศาสตร์และเทคโนโลยี":["อารักษ์","แตงน้อย"], "การงานอาชีพ":["อารักษ์","แตงน้อย"],
 };
 const defaultGroupSupervisor = (group,admins) => {
-  const keys = DEFAULT_GROUP_SUPERVISOR_KEYS[group]; if(!keys) return null;
+  const keys = SCHOOL_ID==="banmi" && DEFAULT_GROUP_SUPERVISOR_KEYS[group]; if(!keys) return null;
   return admins.find(a=>keys.some(k=>(a.displayName||"").includes(k)))||null;
 };
 const groupSupervisor = (group,admins,settings) => {
@@ -227,23 +220,17 @@ const splitTime = t => { const [range="",p=""]=(t||"").split("\n"); return {peri
 const EXT_PREFIX = "ext_";
 const isExtId = id => typeof id==="string" && id.startsWith(EXT_PREFIX);
 const extName = e => `${e.name} (ผู้ทรงคุณวุฒิ)`;
-const extPendingOf = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(id=>isExtId(id)&&!b.evals?.[id]?.submitted);
+const extPendingOf = b => evalIds(b).filter(id=>isExtId(id)&&!b.evals?.[id]?.submitted);
 const committeeOf = b => [
-  {id:b.adminId,   name:b.adminName,   tag:"ผู้บริหาร"},
-  {id:b.teacher1Id,name:b.teacher1Name,tag:"กลุ่มสาระ"},
-  {id:b.teacher2Id,name:b.teacher2Name,tag:"ครูต่างกลุ่มสาระ"},
-].filter(e=>e.id).map(e=>({...e,tag:isExtId(e.id)?"ผู้ทรงคุณวุฒิ":e.tag,submitted:!!b.evals?.[e.id]?.submitted}));
-const evalIds        = b => [b.adminId,b.teacher1Id,b.teacher2Id].filter(Boolean);
+  ...members(b).map(e=>({...e,tag:isExtId(e.id)?"ผู้ทรงคุณวุฒิ":e.tag,submitted:!!b.evals?.[e.id]?.submitted})),
+  ...vacantSeats(b).map(v=>({id:`vacant${v.i}`,name:"รอแต่งตั้ง",tag:seatTag(v),submitted:false})),
+];
+const committeeNames = b => committeeOf(b).map(e=>e.name).join(", ");
 const submittedCount = b => evalIds(b).filter(id=>b.evals?.[id]?.submitted).length;
-const isFullyEval    = b => { const ids=evalIds(b); return ids.length>0&&ids.every(id=>b.evals?.[id]?.submitted); };
-const evalStatusList = b => [
-  {id:b.adminId,   name:b.adminName},
-  {id:b.teacher1Id,name:b.teacher1Name},
-  {id:b.teacher2Id,name:b.teacher2Name},
-].filter(e=>e.id).map(e=>({...e,submitted:!!b.evals?.[e.id]?.submitted}));
+const evalStatusList = b => members(b).map(e=>({id:e.id,name:e.name,submitted:!!b.evals?.[e.id]?.submitted}));
 const pendingEvaluatorNames = b => evalStatusList(b).filter(e=>!e.submitted).map(e=>e.name).filter(Boolean);
 const gradeOf        = pct => pct>=90?{label:"ดีเยี่ยม",color:"#14532D",bg:"#D1FAE5"}:pct>=80?{label:"ดีมาก",color:"#166634",bg:"#DCFCE7"}:pct>=70?{label:"ดี",color:"#78350F",bg:"#FEF3C7"}:pct>=60?{label:"พอใช่",color:"#78350F",bg:"#FEF3C7"}:{label:"ปรับปรุง",color:"#7F1D1D",bg:"#FEE2E2"};
-const userBusy       = (uid2,date,time,bks,excId=null) => { if(!uid2) return false; return bks.some(b=>b.id!==excId&&b.date===date&&b.time===time&&(b.teacherId===uid2||b.adminId===uid2||b.teacher1Id===uid2||b.teacher2Id===uid2)); };
+const userBusy       = (uid2,date,time,bks,excId=null) => { if(!uid2) return false; return bks.some(b=>b.id!==excId&&b.date===date&&samePeriod(b.time,time)&&(b.teacherId===uid2||evalIds(b).includes(uid2))); };
 // ─── ตารางสอน — ใช้หาคาบว่างของครู ───
 // ข้อมูลหลัก: อัปโหลด CSV ใน ตั้งค่า > ตารางสอน (เก็บที่ sv_config/timetable) ถ้ายังไม่เคยอัปโหลดจะเป็นตารางว่าง
 // รายการโยก/ยกเว้นรายวัน: sv_config/timetableExceptions = [{id,userId,date,period,status:"busy"|"free",note}]
@@ -279,14 +266,14 @@ const timetableOf = (user,tt) => {
   if(code) return tt.list.find(t=>t.code===code)||null;
   return autoTimetableOf(user,tt);
 };
-const periodOf  = time => TIME_SLOTS.indexOf(time)+1;
+const periodOf  = periodNumber;
 const weekdayOf = date => new Date(`${date}T00:00:00`).getDay();
 const isSchoolDay = date => { const d=weekdayOf(date); return d>=1&&d<=5; };
 // ตามตารางสอนปกติ (ไม่รวมรายการโยก): true = มีคาบสอน/กิจกรรม, false = ว่าง, null = ไม่มีข้อมูล
 const baseTeachingAt = (user,date,period,tt) => {
   const row=timetableOf(user,tt); if(!row) return null;
   const d=weekdayOf(date); if(d<1||d>5) return false;
-  return (row.busy[d-1]||"").includes(String(period));
+  return (row.busy[d-1]||"").includes(periodCode(period));
 };
 const exceptionAt = (user,date,period,tt) => tt?.exc?.[`${user?.id}|${date}|${period}`]||null;
 // สถานะจริงของคาบนั้น (รายการโยกรายวันมีผลก่อนตารางสอนปกติ)
@@ -311,17 +298,20 @@ const parseCSV = text => {
 };
 const parseTimetableCSV = text => {
   const rows=parseCSV(text.replace(/^\uFEFF/,""));
-  const hi=rows.findIndex(r=>r.includes("a101")&&r.includes("a509"));
-  if(hi<0) throw new Error("ไม่พบหัวตาราง a101–a509 — ต้องเป็นไฟล์ CSV จากชีทที่ 1 (ตารางสอนครู)");
+  const hi=rows.findIndex(r=>r.includes("a101")&&r.includes("a501"));
+  if(hi<0) throw new Error("ไม่พบหัวตาราง a101–a501 — ต้องเป็นไฟล์ CSV จากชีทที่ 1 (ตารางสอนครู)");
   const hdr=rows[hi], col={};
-  for(let d=1;d<=5;d++) for(let p=1;p<=9;p++){ const k=`a${d}0${p}`, idx=hdr.indexOf(k); if(idx<0) throw new Error(`ไม่พบคอลัมน์ ${k}`); col[k]=idx; }
+  // รับจำนวนคาบตามที่ไฟล์มี (a101, a102, ... สูงสุดคาบที่ MAX_PERIODS)
+  const periods=Array.from({length:MAX_PERIODS},(_,i)=>i+1);
+  const keyOf=(d,p)=>`a${d}${String(p).padStart(2,"0")}`;
+  for(let d=1;d<=5;d++) for(const p of periods){ const idx=hdr.indexOf(keyOf(d,p)); if(idx>=0) col[keyOf(d,p)]=idx; else if(p<=TIME_SLOTS.length) throw new Error(`ไม่พบคอลัมน์ ${keyOf(d,p)}`); }
   const teachers=[], seen=new Set(); let term="";
   rows.slice(hi+1).forEach(r=>{
     const title=r.find(c=>/ตารางสอน\s+\d{3,}/.test(c||""))||"";
     const m=title.match(/ตารางสอน\s+(\d{3,})\s+(.*?)\s+ภาคเรียนที่\s*(\S+)/);
     if(!m||seen.has(m[1])) return;
     seen.add(m[1]); term=term||m[3];
-    const busy=[1,2,3,4,5].map(d=>[1,2,3,4,5,6,7,8,9].filter(p=>(r[col[`a${d}0${p}`]]||"").trim()).join(""));
+    const busy=[1,2,3,4,5].map(d=>periods.filter(p=>(r[col[keyOf(d,p)]]||"").trim()).map(periodCode).join(""));
     teachers.push({code:m[1],name:m[2].trim(),busy});
   });
   if(!teachers.length) throw new Error("ไม่พบข้อมูลครูในไฟล์ (คอลัมน์แรกต้องขึ้นต้นด้วย \"ตารางสอน <รหัส> <ชื่อ> ภาคเรียนที่ ...\")");
@@ -338,7 +328,7 @@ const normBlocked = arr => {
   return [...m.values()].sort((a,b)=>a.date.localeCompare(b.date));
 };
 const blockedMap = arr => Object.fromEntries(normBlocked(arr).map(b=>[b.date,b.reason]));
-const isEvaluator    = (userId,bookings) => bookings.some(b=>b.adminId===userId||b.teacher1Id===userId||b.teacher2Id===userId);
+const isEvaluator    = (userId,bookings) => bookings.some(b=>evalIds(b).includes(userId));
 const getStartOfAcademicYear = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -922,7 +912,7 @@ function HomePage({currentUser,bookings,settings,term,navItems,pendingCount,extP
   const isStaff = hasRole(currentUser,"sysadmin")||hasRole(currentUser,"admin");
   const isTeacher = hasRole(currentUser,"teacher");
   const td = today();
-  const involves = b => b.teacherId===me||b.adminId===me||b.teacher1Id===me||b.teacher2Id===me;
+  const involves = b => b.teacherId===me||evalIds(b).includes(me);
   const mine = bookings.filter(b=>b.teacherId===me);
   const weekEnd = (()=>{ const d=new Date(`${td}T00:00:00`); d.setDate(d.getDate()+7); return d.toISOString().slice(0,10); })();
   const upcoming = bookings.filter(b=>b.date>=td&&(isStaff||involves(b)))
@@ -1319,7 +1309,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
 
   // รายการที่ผู้ใช้เป็นกรรมการเอง — ผู้ดูแลระบบไม่ต้องประเมิน (ยกเว้นถูกตั้งเป็นกรรมการ) แต่ดูผลได้ทุกรายการ
   const isSys = hasRole(currentUser,"sysadmin");
-  const mine = bks => bks.filter(b=>b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id);
+  const mine = bks => bks.filter(b=>evalIds(b).includes(currentUser.id));
   const myQueue = mine(bookings);
   const overview = isSys ? bookings.filter(b=>!myQueue.includes(b)).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time)) : [];
 
@@ -1504,7 +1494,7 @@ function EvaluateTab({currentUser,bookings,allBookings=bookings,structure,terms=
                   <div style={{fontWeight:700,fontSize:15}}>{b.teacherName}</div>
                   <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.subject} · {b.classRoom} · {fmtDate(b.date)} {b.time}</div>
                   {termTag(b)&&<span style={{display:"inline-block",marginTop:4,fontSize:11,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:10,padding:"1px 8px"}}>📆 {termTag(b)}</span>}
-                  <div style={{fontSize:11,color:"#9CA3AF",marginTop:4}}>👔 {b.adminName} · 👩‍🏫 {b.teacher1Name}, {b.teacher2Name}</div>
+                  <div style={{fontSize:11,color:"#9CA3AF",marginTop:4}}>{b.seats?`👥 ${committeeNames(b)}`:<>👔 {b.adminName} · 👩‍🏫 {b.teacher1Name}, {b.teacher2Name}</>}</div>
                 </div>
                 <button onClick={()=>openEval(b)} className="btn bp" style={{padding:"10px 18px",whiteSpace:"nowrap"}}>กรอกประเมิน →</button>
               </div>
@@ -1620,9 +1610,9 @@ function ScheduleSummary({bookings,users,term,termPicker}){
                     <div>
                       <div style={{fontWeight:700,fontSize:14}}>{b.time} — {b.teacherName}</div>
                       <div style={{fontSize:12,color:"var(--TS)",marginTop:2}}>{b.subject} · {b.classRoom}</div>
-                      <div style={{fontSize:11,color:"#9CA3AF",marginTop:4,lineHeight:1.7}}>👔 {b.adminName}<br/>👩‍🏫 {b.teacher1Name}, {b.teacher2Name}</div>
+                      <div style={{fontSize:11,color:"#9CA3AF",marginTop:4,lineHeight:1.7}}>{b.seats?`👥 ${committeeNames(b)}`:<>👔 {b.adminName}<br/>👩‍🏫 {b.teacher1Name}, {b.teacher2Name}</>}</div>
                     </div>
-                    <span className={isFullyEval(b)?"badge-d":"badge-part"}>{isFullyEval(b)?"✅ ครบ":`⏳ ${submittedCount(b)}/${evalIds(b).length}`}</span>
+                    <span className={isFullyEval(b)?"badge-d":"badge-part"}>{isFullyEval(b)?"✅ ครบ":`⏳ ${submittedCount(b)}/${seatCount(b)}`}</span>
                   </div>
                 </div>
               ))}
@@ -1643,7 +1633,7 @@ function ScheduleSummary({bookings,users,term,termPicker}){
                 <tr key={t} style={{background:ti%2?"#FAFAFA":"var(--W)"}}>
                   <td style={{padding:"7px 12px",fontWeight:600,color:"var(--TS)",borderBottom:"1px solid var(--BD)",fontSize:12,whiteSpace:"nowrap"}}>{t}</td>
                   {admins.map(a=>{
-                    const bk=dayBks.find(b=>b.time===t&&(b.adminId===a.id||b.teacher1Id===a.id||b.teacher2Id===a.id));
+                    const bk=dayBks.find(b=>samePeriod(b.time,t)&&evalIds(b).includes(a.id));
                     return <td key={a.id} style={{padding:"5px 8px",textAlign:"center",borderBottom:"1px solid var(--BD)"}}>
                       {bk?<div style={{background:"#FEF3C7",border:"1px solid #FDE68A",borderRadius:6,padding:"4px 6px",fontSize:11,color:"#92400E",lineHeight:1.4}}>
                         <div style={{fontWeight:700}}>{short(bk.teacherName)}</div>
@@ -1729,7 +1719,7 @@ function PersonPicker({icon,title,people,selectedIds,max,onChange,showGroupFilte
 
 // ─── กล่องจุ่มสุ่มกรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ) ───
 const CONFETTI_COLORS = ["#F59E0B","#A855F7","#16A34A","#EF4444","#3B82F6","#EC4899","#FCD34D"];
-function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่มีครูต่างกลุ่มสาระให้จุ่ม"}){
+function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่มีครูต่างกลุ่มสาระให้จุ่ม",seatNo=3}){
   const [phaseRaw,setPhase]=useState("idle");
   const phase = drawn&&phaseRaw==="idle" ? "revealed" : (!drawn&&phaseRaw==="revealed" ? "idle" : phaseRaw);
   const [flicker,setFlicker]=useState("");
@@ -1772,7 +1762,7 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่ม�
           </div>
           <div style={{minHeight:36,display:"flex",alignItems:"center"}}>
             {phase==="idle"&&(candidates.length
-              ? <button className="btn" onClick={start} disabled={disabled} aria-label="สุ่มกรรมการท่านที่ 3"
+              ? <button className="btn" onClick={start} disabled={disabled} aria-label={`สุ่มกรรมการท่านที่ ${seatNo}`}
                   style={{padding:"8px 26px",fontSize:15,borderRadius:20,background:"linear-gradient(135deg,#A855F7,#6D28D9)",color:"#fff",boxShadow:"0 3px 12px rgba(109,40,217,.35)"}}>🎲 Random</button>
               : <span style={{fontSize:13,color:"#B91C1C",fontWeight:600,textAlign:"center",padding:"0 12px"}}>{emptyText}</span>)}
             {phase==="shaking"&&<span style={{fontSize:15,fontWeight:700,color:"#6D28D9",letterSpacing:".02em"}}>🎲 {flicker}</span>}
@@ -1787,7 +1777,7 @@ function MysteryDraw({candidates,drawn,onDrawn,disabled,emptyText="ไม่ม�
         <span className="sparkle" style={{left:"24%",bottom:"18%",animationDelay:".9s"}}>⭐</span>
         <span className="sparkle" style={{right:"22%",bottom:"20%",animationDelay:".3s"}}>✨</span>
         <div className="draw-card">
-          <div style={{fontSize:12,fontWeight:700,color:"#B45309",letterSpacing:".08em"}}>🎉 ได้กรรมการท่านที่ 3 แล้ว 🎉</div>
+          <div style={{fontSize:12,fontWeight:700,color:"#B45309",letterSpacing:".08em"}}>🎉 ได้กรรมการท่านที่ {seatNo} แล้ว 🎉</div>
           <div style={{fontSize:22,fontWeight:900,color:"#1E3A8A",margin:"8px 0 6px"}}>{drawn.displayName}</div>
           {drawn.subjectGroup&&<span style={{fontSize:12,background:"#EDE9FE",color:"#6D28D9",borderRadius:12,padding:"3px 12px",fontWeight:700}}>📚 {groupLabel(drawn)}</span>}
         </div>
@@ -1800,7 +1790,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const todayStr=today();
   const drawKey=`sv_draw_${currentUser.id}`;
   // ผลจุ่มกรรมการท่านที่ 3 ผูกกับวัน+คาบที่เลือก (เก็บไว้ในเครื่อง กันการรีเฟรชเพื่อจุ่มใหม่)
-  const [draw,setDrawRaw]=useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(drawKey)||"null"); return v&&v.id&&v.date&&v.time&&v.date>=todayStr?v:null; }catch{ return null; } });
+  const [draw,setDrawRaw]=useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(drawKey)||"null"); return v&&(v.id||v.picks)&&v.date&&v.time&&v.date>=todayStr?v:null; }catch{ return null; } });
   const setDraw=v=>{ setDrawRaw(v); try{ v?localStorage.setItem(drawKey,JSON.stringify(v)):localStorage.removeItem(drawKey); }catch{ /* ignore */ } };
   const [step,setStep]=useState(1);
   const [subject,setSubject]=useState("");
@@ -1809,8 +1799,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const [physRoom, setPhysRoom] = useState("");
   const [selDate,setSelDate]=useState(()=>draw?.date||"");
   const [selTime,setSelTime]=useState(()=>draw?.time||"");
-  const [adminPick,setAdminId]=useState("");
-  const [t1Id,setT1Id]=useState("");
+  const [picks,setPicks]=useState({});   // ชื่อที่ครูเลือกเอง แยกตามตำแหน่งกรรมการ
   const [calY,setCalY]=useState(()=>draw?.date?+draw.date.slice(0,4):new Date().getFullYear());
   const [calM,setCalM]=useState(()=>draw?.date?+draw.date.slice(5,7)-1:new Date().getMonth());
   const [msg,setMsg]=useState(null);
@@ -1819,9 +1808,13 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const admins=users.filter(u=>isAdminUser(u)&&u.approved);
   const teachers=users.filter(u=>u.role==="teacher"&&u.id!==currentUser.id&&u.approved);
   const myGroup=currentUser.subjectGroup||"";
-  // กรรมการท่านที่ 1: ผู้บริหารถูกล็อกตามกลุ่มสาระ (ถ้ายังไม่ได้กำหนด ให้เลือกเอง)
-  const lockedAdmin=lockedSupervisorFor(currentUser,admins,settings);
-  const adminId=lockedAdmin?.id||adminPick;
+  const seats=seatsOf(settings), standard=isDefaultSeats(seats);
+  // ตำแหน่งแบบ "ระบบล็อก": ผู้บริหารตามกลุ่มสาระ / หัวหน้ากลุ่มสาระ (ถ้ายังไม่ได้กำหนด ให้เลือกเอง)
+  const lockedFor=seat=>seat.pick!=="locked" ? null
+    : seat.who==="exec" ? lockedSupervisorFor(currentUser,admins,settings)
+    : users.find(u=>u.id===settings.groupHeads?.[supervisorKeyOf(currentUser)]&&u.approved&&u.id!==currentUser.id)||null;
+  const lockedPeople=seats.map(lockedFor);
+  const isManual=i=>seats[i].pick==="teacher"||(seats[i].pick==="locked"&&!lockedPeople[i]);
   const otherGroupTeachers=teachers.filter(t=>!myGroup||t.subjectGroup!==myGroup);
 
   // ── วัน/คาบ ──
@@ -1830,52 +1823,56 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const monthKey=`${calY}-${String(calM+1).padStart(2,"0")}`;
   const monthBlocked=normBlocked(blockedDates).filter(b=>b.date.startsWith(monthKey));
   const slotBlockReason=(date,t)=>{
-    if(bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&b.time===t)) return "คุณจองไว้แล้ว";
+    if(bookings.some(b=>b.teacherId===currentUser.id&&b.date===date&&samePeriod(b.time,t))) return "คุณจองไว้แล้ว";
     if(userBusy(currentUser.id,date,t,bookings)) return "คุณเป็นกรรมการ";
-    if(adminId&&userBusy(adminId,date,t,bookings)) return "ผู้บริหารไม่ว่าง";
+    for(let i=0;i<seats.length;i++){
+      const who=seats[i].who, id=lockedPeople[i]?.id||(isManual(i)?picks[i]:"");
+      if((who==="exec"||who==="head")&&id&&userBusy(id,date,t,bookings)) return who==="exec"?"ผู้บริหารไม่ว่าง":"หัวหน้ากลุ่มไม่ว่าง";
+    }
     return "";
   };
-  // ครูต่างกลุ่มสาระที่ว่างตามตารางสอน และยังไม่ติดนิเทศคาบนั้น
-  const freeOtherAt=(date,t)=>otherGroupTeachers.filter(x=>teachingAt(x,date,t,tt)===false&&!userBusy(x.id,date,t,bookings));
   const slotChosen=!!(selDate&&selTime);
   const slotValid=slotChosen&&!slotBlockReason(selDate,selTime);
 
-  // ── กรรมการท่านที่ 2: ครูในกลุ่มสาระเดียวกัน ที่ไม่ติดนิเทศคาบนั้น ──
-  const sameGroupTeachers=(myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers)
-    .filter(t=>!slotChosen||!userBusy(t.id,selDate,selTime,bookings));
-  const t1Eff=sameGroupTeachers.some(t=>t.id===t1Id)?t1Id:"";
+  // ── รายชื่อที่เลือกได้ในแต่ละตำแหน่ง ──
+  const sameGroup=myGroup?teachers.filter(t=>t.subjectGroup===myGroup):teachers;
+  const groupOf=who=>who==="exec"?admins.filter(a=>a.id!==currentUser.id):who==="other"?otherGroupTeachers:who==="any"?teachers:sameGroup;
+  const notBusy=t=>!slotChosen||!userBusy(t.id,selDate,selTime,bookings);
+  const chosen=seats.map((_,i)=>lockedPeople[i]?.id||"");
+  const manualPool=i=>groupOf(seats[i].who).filter(t=>notBusy(t)&&!chosen.some((id,j)=>j!==i&&id===t.id));
+  seats.forEach((_,i)=>{ if(isManual(i)) chosen[i]=manualPool(i).some(t=>t.id===picks[i])?picks[i]:""; });
   const t1Note=t=>{ if(!slotChosen) return null; const v=teachingAt(t,selDate,selTime,tt);
     return v===false?{text:"ว่าง",color:"#065F46",bg:"#D1FAE5"}:v===true?{text:"มีคาบสอน",color:"#92400E",bg:"#FEF3C7"}:null; };
 
-  // ── กรรมการท่านที่ 3: จุ่มจากครูต่างกลุ่มสาระที่ "ว่าง" ในคาบที่เลือก ──
-  // ห้ามซ้ำ: ใครถูกจุ่มไปแล้วในภาคเรียนเดียวกัน จะไม่อยู่ในกล่องอีก (กรรมการท่านที่ 2 ซ้ำได้ตามปกติ)
-  // นับทั้ง drawnId (คนที่จุ่มได้เดิม แม้แอดมินเปลี่ยนกรรมการแล้ว) และ teacher2Id ของรายการที่ไม่ใช่แอดมินกำหนดเอง (teacher2Drawn!==false)
+  // ── ตำแหน่งสุ่ม: จุ่มจากคนที่ "ว่าง" ในคาบที่เลือก ──
+  // ห้ามซ้ำ: ใครถูกจุ่มไปแล้วในภาคเรียนเดียวกัน จะไม่อยู่ในกล่องอีก (ตำแหน่งที่เลือกเองซ้ำได้ตามปกติ)
   const drawTerm=selDate?termOfDate(selDate,settings.terms):null;
-  const drawnIds=new Set(bookings.filter(b=>inTerm(b,drawTerm)).flatMap(b=>[b.drawnId,b.teacher2Drawn!==false?b.teacher2Id:""]).filter(Boolean));
-  const drawableAt=(date,t)=>freeOtherAt(date,t).filter(x=>!drawnIds.has(x.id));
-  const freePool=slotChosen?drawableAt(selDate,selTime).filter(t=>t.id!==t1Eff):[];
-  const drawCandidates=freePool;
-  const allFreeDrawn=slotChosen&&!freePool.length&&freeOtherAt(selDate,selTime).some(t=>t.id!==t1Eff);
+  const drawnIds=new Set(bookings.filter(b=>inTerm(b,drawTerm)).flatMap(drawnOf));
+  const freeAt=(date,t,who)=>groupOf(who).filter(x=>(who==="exec"||teachingAt(x,date,t,tt)===false)&&!userBusy(x.id,date,t,bookings));
+  const drawableAt=(date,t,who)=>freeAt(date,t,who).filter(x=>!drawnIds.has(x.id));
+  const randomSeats=seats.map((x,i)=>x.pick==="random"?i:-1).filter(i=>i>=0);
+  const firstRandom=randomSeats.length?seats[randomSeats[0]].who:null;
   const drawForSlot=draw&&draw.date===selDate&&draw.time===selTime?draw:null;
-  const drawnTeacher=drawForSlot?teachers.find(t=>t.id===drawForSlot.id)||null:null;
-  const t2Id=drawnTeacher?.id||"";
-  const drawnStillFree=!!drawnTeacher&&drawCandidates.some(t=>t.id===t2Id);
-  const noTimetableCount=otherGroupTeachers.filter(t=>!timetableOf(t,tt)).length;
+  const drawnPicks=drawForSlot?(drawForSlot.picks||{[randomSeats[0]]:drawForSlot.id}):{};
+  const drawnPeople=seats.map((x,i)=>x.pick==="random"?users.find(u=>u.id===drawnPicks[i])||null:null);
+  drawnPeople.forEach((u,i)=>{ if(u) chosen[i]=u.id; });
+  const candidatesFor=i=>slotChosen?drawableAt(selDate,selTime,seats[i].who).filter(t=>!chosen.some((id,j)=>j!==i&&id===t.id)):[];
+  const drawReady=seats.every((x,i)=>!(isManual(i)&&x.who!=="exec")||chosen[i]);
+  const drawStillFree=randomSeats.every(i=>candidatesFor(i).some(t=>t.id===chosen[i]));
+  const noTimetableCount=firstRandom&&firstRandom!=="exec"?groupOf(firstRandom).filter(t=>!timetableOf(t,tt)).length:0;
 
   const classInfoValid = !!(subject.trim()&&grade&&roomNum&&physRoom.trim());
-  const committeeValid = !!(adminId&&t1Eff&&t2Id);
+  const committeeValid = seats.every((x,i)=>x.pick==="staff"||!!chosen[i]);
   const maxReachableStep = !classInfoValid?1 : !selDate?2 : !slotValid?3 : 4;
-  const missingCommittee = [
-    ...(!adminId?["ผู้บริหาร 1 ท่าน"]:[]),
-    ...(!t1Eff?["ครูในกลุ่มสาระ 1 ท่าน"]:[]),
-    ...(!t2Id?["จุ่มครูต่างกลุ่มสาระ 1 ท่าน"]:[]),
-  ];
+  const missingCommittee = seats.flatMap((x,i)=>x.pick==="staff"||chosen[i] ? []
+    : [standard ? ["ผู้บริหาร 1 ท่าน","ครูในกลุ่มสาระ 1 ท่าน","จุ่มครูต่างกลุ่มสาระ 1 ท่าน"][i]
+      : `${x.pick==="random"?"จุ่ม":""}${WHO[x.who]} (ท่านที่ ${i+1})`]);
   const timeText = t => (t||"").replace("\n"," ");
 
   // เปลี่ยนวัน/คาบหลังจุ่มแล้ว = ยกเลิกผลจุ่ม (กันการเลือกคาบใหม่เพื่อจุ่มซ้ำ)
   const confirmDropDraw=()=>{
     if(!draw) return true;
-    if(!window.confirm("การเปลี่ยนวันหรือคาบจะยกเลิกผลจุ่มกรรมการท่านที่ 3 และต้องจุ่มใหม่ ต้องการเปลี่ยนหรือไม่?")) return false;
+    if(!window.confirm("การเปลี่ยนวันหรือคาบจะยกเลิกผลจุ่มกรรมการ และต้องจุ่มใหม่ ต้องการเปลี่ยนหรือไม่?")) return false;
     setDraw(null); return true;
   };
   const pickDate=ds=>{ if(ds!==selDate){ if(!confirmDropDraw()) return; setSelDate(ds); setSelTime(""); } setStep(3); };
@@ -1884,23 +1881,22 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
   const submit=async()=>{
     if(!slotValid){setStep(3);setMsg({t:"e",s:"คาบที่เลือกไม่ว่างแล้ว กรุณาเลือกคาบใหม่"});return;}
     if(!committeeValid){setMsg({t:"e",s:`ยังต้องเลือก: ${missingCommittee.join(" และ ")}`});return;}
-    if(!drawnStillFree){setDraw(null);setMsg({t:"e",s:"ครูที่จุ่มได้ไม่ว่างในคาบนี้แล้ว (ถูกเลือกโดยผู้อื่น) กรุณาจุ่มกรรมการท่านที่ 3 ใหม่"});return;}
+    if(!drawStillFree){setDraw(null);setMsg({t:"e",s:"ครูที่จุ่มได้ไม่ว่างในคาบนี้แล้ว (ถูกเลือกโดยผู้อื่น) กรุณาจุ่มกรรมการ ใหม่"});return;}
     setSaving(true);
     try {
-      const au=users.find(u=>u.id===adminId),t1u=users.find(u=>u.id===t1Eff),t2u=users.find(u=>u.id===t2Id);
       const fullClassRoom = `${grade}/${roomNum} (ห้อง ${physRoom.trim()})`;
       const nb={
         id:uid(),teacherId:currentUser.id,teacherName:currentUser.displayName,teacherEmail:currentUser.email,
         subjectGroup:myGroup,
         subject:subject.trim(),classRoom:fullClassRoom,
-        adminId,adminName:au?.displayName||"",teacher1Id:t1Eff,teacher1Name:t1u?.displayName||"",
-        teacher2Id:t2Id,teacher2Name:t2u?.displayName||"",teacher2Drawn:true,
+        ...seatData(seats,chosen,id=>users.find(u=>u.id===id)?.displayName||"",randomSeats.map(i=>chosen[i])),
+        teacher2Drawn:standard,
         date:selDate,time:selTime,evals:{},createdAt:new Date().toISOString()
       };
       await onSave(nb);
       setMsg({t:"s",s:`✅ จองสำเร็จ! ${fmtDate(selDate)} ${timeText(selTime)}`});
       setSubject("");setGrade("");setRoomNum("");setPhysRoom("");
-      setAdminId("");setT1Id("");setDraw(null);setSelDate("");setSelTime("");setStep(1);
+      setPicks({});setDraw(null);setSelDate("");setSelTime("");setStep(1);
       setTimeout(()=>setMsg(null),7000);
     } catch(e){setMsg({t:"e",s:"เกิดข้อผิดพลาด กรุณาลองใหม่"});}
     setSaving(false);
@@ -1913,7 +1909,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
   return(
     <div>
-      <PageHeader icon="📅" title="จองเวลารับการนิเทศ" subtitle={`สวัสดี ${currentUser.displayName} — กรอกรายวิชา เลือกวัน เลือกคาบ แล้วเลือกกรรมการ 3 ท่าน`}/>
+      <PageHeader icon="📅" title="จองเวลารับการนิเทศ" subtitle={`สวัสดี ${currentUser.displayName} — กรอกรายวิชา เลือกวัน เลือกคาบ แล้วเลือกกรรมการ ${seatsOf(settings).length} ท่าน`}/>
       {msg&&<div style={{padding:"12px 16px",borderRadius:9,marginBottom:18,fontWeight:600,fontSize:14,background:msg.t==="s"?"#D1FAE5":"#FEE2E2",color:msg.t==="s"?"#065F46":"#991B1B",border:`1.5px solid ${msg.t==="s"?"#A7F3D0":"#FECACA"}`}}>{msg.s}</div>}
 
       <div style={{display:"flex",gap:0,background:"var(--W)",border:"1px solid var(--BD)",borderRadius:99,padding:5,marginBottom:18,boxShadow:"var(--shadow-card)"}}>
@@ -1947,16 +1943,16 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
         <div className="g3" style={{marginBottom:16}}>
           <div className="frow">
             <label className="flbl">ระดับชั้น *</label>
-            <select className="inp" value={grade} onChange={e=>setGrade(e.target.value)}>
+            <select className="inp" value={grade} onChange={e=>{setGrade(e.target.value);setRoomNum("");}}>
               <option value="">- เลือกระดับชั้น -</option>
-              {[1,2,3,4,5,6].map(m=><option key={m} value={`ม.${m}`}>ม.{m}</option>)}
+              {CLASS_LEVELS.map(l=><option key={l.name} value={l.name}>{l.name}</option>)}
             </select>
           </div>
           <div className="frow">
             <label className="flbl">ห้องเรียน *</label>
             <select className="inp" value={roomNum} onChange={e=>setRoomNum(e.target.value)} disabled={!grade}>
               <option value="">- เลือกห้อง -</option>
-              {[1,2,3,4,5,6,7,8,9].map(r=><option key={r} value={r}>/{r}</option>)}
+              {roomsOf(grade).map(r=><option key={r} value={r}>/{r}</option>)}
             </select>
           </div>
           <div className="frow">
@@ -2007,12 +2003,12 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
       {step===3&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคาบ — {fmtDate(selDate)}</h3>
-        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:12}}>📘 = คาบที่คุณมีสอนตามตารางสอน · 🎁 = จำนวนครูต่างกลุ่มสาระที่ว่างและยังไม่เคยถูกจุ่มในภาคเรียนนี้</p>
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:12}}>📘 = คาบที่คุณมีสอนตามตารางสอน{firstRandom&&` · 🎁 = จำนวน${firstRandom==="other"?"ครูต่างกลุ่มสาระ":WHO[firstRandom]}ที่ว่างและยังไม่เคยถูกจุ่มในภาคเรียนนี้`}</p>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))",gap:8}}>
           {TIME_SLOTS.map(t=>{
             const reason=slotBlockReason(selDate,t), blocked=!!reason, isSel=selTime===t;
             const mine=teachingAt(currentUser,selDate,t,tt)===true;
-            const nFree=blocked?0:drawableAt(selDate,t).length;
+            const nFree=blocked||!firstRandom?0:drawableAt(selDate,t,firstRandom).length;
             const [range,label]=t.split("\n");
             return <button key={t} disabled={blocked} onClick={()=>pickTime(t)}
               style={{padding:"10px 6px",borderRadius:10,border:"1.5px solid",fontFamily:"var(--font-th)",cursor:blocked?"not-allowed":"pointer",
@@ -2022,11 +2018,11 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
               <span style={{fontSize:11,opacity:.85}}>{range}</span>
               {blocked
                 ? <span style={{fontSize:10.5,fontWeight:700}}>{reason}</span>
-                : <span style={{fontSize:10.5,fontWeight:700,color:isSel?"#fff":nFree?"#6D28D9":"#B91C1C"}}>{mine?"📘 ":""}🎁 จุ่มได้ {nFree} คน</span>}
+                : <span style={{fontSize:10.5,fontWeight:700,color:isSel?"#fff":nFree||!firstRandom?"#6D28D9":"#B91C1C"}}>{mine?"📘 ":""}{firstRandom?`🎁 จุ่มได้ ${nFree} คน`:"ว่าง"}</span>}
             </button>;
           })}
         </div>
-        {noTimetableCount>0&&<div style={{fontSize:12,color:"#B45309",marginTop:12}}>⚠️ มีครูต่างกลุ่มสาระ {noTimetableCount} คนที่ยังไม่พบข้อมูลตารางสอน จึงไม่อยู่ในกล่องจุ่ม (แจ้งผู้ดูแลระบบ)</div>}
+        {noTimetableCount>0&&<div style={{fontSize:12,color:"#B45309",marginTop:12}}>⚠️ มี{firstRandom==="other"?"ครูต่างกลุ่มสาระ":"ครู"} {noTimetableCount} คนที่ยังไม่พบข้อมูลตารางสอน จึงไม่อยู่ในกล่องจุ่ม (แจ้งผู้ดูแลระบบ)</div>}
         <div style={{display:"flex",justifyContent:"space-between",gap:10,marginTop:18}}>
           <button onClick={()=>setStep(2)} className="btn bx">← เปลี่ยนวัน</button>
           <button onClick={()=>setStep(4)} disabled={!slotValid} className="btn bp">ถัดไป: เลือกกรรมการ →</button>
@@ -2035,37 +2031,58 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
       {step===4&&<div className="card">
         <h3 style={{fontWeight:700,fontSize:15,marginBottom:4}}>เลือกคณะกรรมการ</h3>
-        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>① ผู้บริหาร (ระบบกำหนด) ② ครูในกลุ่มสาระเดียวกัน (เลือกเอง) ③ จุ่มครูต่างกลุ่มสาระที่ว่างใน{timeText(selTime).replace(/^.*\(|\)$/g,"")} ({fmtDate(selDate)})</p>
-        {lockedAdmin ? (
-          <div style={{background:"#F8FAFF",border:"1px solid var(--BD)",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:10,flexWrap:"wrap"}}>
-              <span style={{fontWeight:700,fontSize:14,color:"var(--T)"}}>👔 ผู้บริหารที่นิเทศ</span>
-              <span style={{fontSize:11.5,fontWeight:700,color:"var(--G)"}}>เลือกแล้ว 1/1</span>
-            </div>
-            <span style={{display:"inline-flex",alignItems:"center",gap:6,background:"var(--P)",color:"#fff",padding:"6px 14px",borderRadius:20,fontSize:13,fontWeight:700}}>🔒 {lockedAdmin.displayName}</span>
-            <div style={{fontSize:12,color:"var(--TS)",marginTop:8}}>กำหนดโดยระบบตามกลุ่มสาระ{myGroup?` ${myGroup}`:""}</div>
-          </div>
-        ) : (<>
-          <div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ ยังไม่ได้กำหนดผู้บริหารประจำกลุ่มสาระของคุณ — กรุณาเลือกเอง หรือแจ้งผู้ดูแลระบบ</div>
-          <PersonPicker icon="👔" title="ผู้บริหารที่นิเทศ" max={1} showGroupFilter={false}
-            people={admins.filter(a=>!userBusy(a.id,selDate,selTime,bookings))} selectedIds={adminId?[adminId]:[]} onChange={ids=>setAdminId(ids[0]||"")}/>
-        </>)}
+        <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:16}}>{standard
+          ? `① ผู้บริหาร (ระบบกำหนด) ② ครูในกลุ่มสาระเดียวกัน (เลือกเอง) ③ จุ่มครูต่างกลุ่มสาระที่ว่างใน${timeText(selTime).replace(/^.*\(|\)$/g,"")} (${fmtDate(selDate)})`
+          : `กรรมการ ${seats.length} ท่าน · ${timeText(selTime)} (${fmtDate(selDate)})`}</p>
         {!myGroup&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ บัญชีของคุณยังไม่ได้ระบุกลุ่มสาระ — แสดงครูทั้งหมด (แจ้งผู้ดูแลระบบเพื่อระบุกลุ่มสาระ)</div>}
-        <PersonPicker icon="👩‍🏫" title={`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`} max={1} showGroupFilter={false} noteOf={t1Note}
-          people={sameGroupTeachers} selectedIds={t1Eff?[t1Eff]:[]} onChange={ids=>setT1Id(ids[0]||"")}/>
-        <div style={{background:"#FAF5FF",border:"1px solid #E9D5FF",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4,flexWrap:"wrap"}}>
-            <span style={{fontWeight:700,fontSize:14,color:"#6D28D9"}}>🎁 ครูต่างกลุ่มสาระที่ว่างในคาบนี้ (จุ่มสุ่ม)</span>
-            <span style={{fontSize:11.5,fontWeight:700,color:drawnTeacher?"var(--G)":"var(--TS)"}}>เลือกแล้ว {drawnTeacher?1:0}/1</span>
-          </div>
-          <div style={{fontSize:12,color:"#7C3AED",marginBottom:10}}>
-            {drawnTeacher?"ระบบกรอกชื่อเป็นกรรมการท่านที่ 3 ให้อัตโนมัติแล้ว (จุ่มได้ครั้งเดียว)"
-              :!t1Eff?"เลือกครูในกลุ่มสาระก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
-              :`กดที่กล่องเพื่อลุ้นรายชื่อ — มีครูว่างให้จุ่ม ${drawCandidates.length} ท่าน (ครูที่ถูกจุ่มไปแล้วในภาคเรียนนี้จะไม่อยู่ในกล่อง)`}
-          </div>
-          <MysteryDraw candidates={drawCandidates} drawn={drawnTeacher} onDrawn={t=>setDraw({id:t.id,date:selDate,time:selTime})} disabled={!t1Eff}
-            emptyText={allFreeDrawn?"ครูต่างกลุ่มสาระที่ว่างในคาบนี้ถูกจุ่มไปครบแล้วในภาคเรียนนี้ — กรุณาเลือกคาบอื่น":"ไม่มีครูต่างกลุ่มสาระที่ว่างในคาบนี้ — กรุณาเลือกคาบอื่น"}/>
-        </div>
+        {seats.map((seat,i)=>{
+          const no=SEAT_MARK[i];
+          const title=seat.who==="exec"?"ผู้บริหารที่นิเทศ":seat.who==="same"?`ครูในกลุ่มสาระ${myGroup?` ${myGroup}`:""}`:WHO[seat.who];
+          const icon=seat.who==="exec"?"👔":"👩‍🏫";
+          if(seat.pick==="locked"&&lockedPeople[i]) return (
+            <div key={i} style={{background:"#F8FAFF",border:"1px solid var(--BD)",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:10,flexWrap:"wrap"}}>
+                <span style={{fontWeight:700,fontSize:14,color:"var(--T)"}}>{icon} {title}</span>
+                <span style={{fontSize:11.5,fontWeight:700,color:"var(--G)"}}>เลือกแล้ว 1/1</span>
+              </div>
+              <span style={{display:"inline-flex",alignItems:"center",gap:6,background:"var(--P)",color:"#fff",padding:"6px 14px",borderRadius:20,fontSize:13,fontWeight:700}}>🔒 {lockedPeople[i].displayName}</span>
+              <div style={{fontSize:12,color:"var(--TS)",marginTop:8}}>กำหนดโดยระบบตามกลุ่มสาระ{myGroup?` ${myGroup}`:""}</div>
+            </div>
+          );
+          if(seat.pick==="staff") return (
+            <div key={i} style={{background:"#F9FAFB",border:"1px dashed var(--BD)",borderRadius:"var(--radius-md)",padding:"12px 16px",marginBottom:14,fontSize:13}}>
+              <b>{no} {title}</b> — ฝ่ายวิชาการจะแต่งตั้งภายหลัง
+            </div>
+          );
+          if(seat.pick==="random"){
+            const cands=candidatesFor(i), got=drawnPeople[i];
+            const exhausted=slotChosen&&!cands.length&&freeAt(selDate,selTime,seat.who).some(t=>!chosen.some((id,j)=>j!==i&&id===t.id));
+            const pool=seat.who==="other"?"ครูต่างกลุ่มสาระ":WHO[seat.who];
+            return (
+              <div key={i} style={{background:"#FAF5FF",border:"1px solid #E9D5FF",borderRadius:"var(--radius-md)",padding:"14px 16px",marginBottom:14}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4,flexWrap:"wrap"}}>
+                  <span style={{fontWeight:700,fontSize:14,color:"#6D28D9"}}>🎁 {pool}ที่ว่างในคาบนี้ (จุ่มสุ่ม)</span>
+                  <span style={{fontSize:11.5,fontWeight:700,color:got?"var(--G)":"var(--TS)"}}>เลือกแล้ว {got?1:0}/1</span>
+                </div>
+                <div style={{fontSize:12,color:"#7C3AED",marginBottom:10}}>
+                  {got?`ระบบกรอกชื่อเป็นกรรมการท่านที่ ${i+1} ให้อัตโนมัติแล้ว (จุ่มได้ครั้งเดียว)`
+                    :!drawReady?"เลือกครูในตำแหน่งอื่นให้ครบก่อน แล้วจึงกดจุ่มกล่องสุ่ม"
+                    :`กดที่กล่องเพื่อลุ้นรายชื่อ — มีคนว่างให้จุ่ม ${cands.length} ท่าน (คนที่ถูกจุ่มไปแล้วในภาคเรียนนี้จะไม่อยู่ในกล่อง)`}
+                </div>
+                <MysteryDraw candidates={cands} drawn={got} seatNo={i+1} disabled={!drawReady}
+                  onDrawn={t=>setDraw({date:selDate,time:selTime,picks:{...drawnPicks,[i]:t.id}})}
+                  emptyText={exhausted?`${pool}ที่ว่างในคาบนี้ถูกจุ่มไปครบแล้วในภาคเรียนนี้ — กรุณาเลือกคาบอื่น`:`ไม่มี${pool}ที่ว่างในคาบนี้ — กรุณาเลือกคาบอื่น`}/>
+              </div>
+            );
+          }
+          return (
+            <div key={i}>
+              {seat.pick==="locked"&&<div style={{fontSize:12,color:"#B45309",marginBottom:8}}>⚠️ ยังไม่ได้กำหนด{seat.who==="exec"?"ผู้บริหารประจำกลุ่มสาระ":"หัวหน้ากลุ่มสาระ"}ของคุณ — กรุณาเลือกเอง หรือแจ้งผู้ดูแลระบบ</div>}
+              <PersonPicker icon={icon} title={standard?title:`${no} ${title}`} max={1} showGroupFilter={seat.who==="other"||seat.who==="any"} noteOf={seat.who==="exec"?undefined:t1Note}
+                people={manualPool(i)} selectedIds={chosen[i]?[chosen[i]]:[]} onChange={ids=>setPicks(p=>({...p,[i]:ids[0]||""}))}/>
+            </div>
+          );
+        })}
         {committeeValid
           ? <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#065F46",background:"#D1FAE5",border:"1px solid #A7F3D0",padding:"9px 13px",borderRadius:8,marginTop:2}}>✅ เลือกกรรมการครบแล้ว กดยืนยันการจองได้เลย</div>
           : <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#92400E",background:"#FEF3C7",border:"1px solid #FDE68A",padding:"9px 13px",borderRadius:8,marginTop:2}}>⏳ ยังต้องเลือก: {missingCommittee.join(" และ ")}</div>
@@ -2087,7 +2104,7 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
                 <div>
                   <div style={{fontWeight:700,fontSize:14,color:"var(--P)"}}>{fmtDate(b.date)} — เวลา {b.time}</div>
                   <div style={{fontSize:13,color:"var(--T)",marginTop:4}}>{b.subject} ({b.classRoom})</div>
-                  <div style={{fontSize:12,color:"#6B7280",marginTop:4}}>กรรมการ: {b.adminName}, {b.teacher1Name}, {b.teacher2Name}</div>
+                  <div style={{fontSize:12,color:"#6B7280",marginTop:4}}>กรรมการ: {committeeNames(b)}</div>
                 </div>
                 {onDelete && (
                   <button onClick={()=>{if(window.confirm("คุณต้องการยกเลิกและลบรายการจองนี้ใช่หรือไม่?")) onDelete(b.id);}}
@@ -2104,42 +2121,42 @@ function BookingPage({currentUser,users,bookings,blockedDates,settings,tt,onSave
 
 // ─── ผู้ดูแลระบบ: เปลี่ยนกรรมการของรายการจอง ───
 function CommitteeEditModal({booking,users,bookings,experts=[],onClose,onSave}){
-  const [adminId,setAdminId]=useState(booking.adminId||"");
-  const [t1Id,setT1Id]=useState(booking.teacher1Id||"");
-  const [t2Id,setT2Id]=useState(booking.teacher2Id||"");
+  const seats=bookingSeats(booking), custom=!!booking.seats;
+  const [ids,setIds]=useState(()=>seats.map((_,i)=>booking[SEAT_FIELDS[i][0]]||""));
   const [saving,setSaving]=useState(false);
   const [err,setErr]=useState("");
   const admins=users.filter(u=>isAdminUser(u)&&u.approved);
   const teachers=users.filter(u=>isTeacherUser(u)&&u.approved&&u.id!==booking.teacherId);
   const busy=id=>!!id&&userBusy(id,booking.date,booking.time,bookings,booking.id);
-  const slots=[
-    {key:"admin",label:"① ผู้บริหาร",val:adminId,set:setAdminId,list:admins,old:booking.adminId,oldName:booking.adminName},
-    {key:"t1",label:"② ครูกรรมการ (ในกลุ่มสาระ)",val:t1Id,set:setT1Id,list:teachers,old:booking.teacher1Id,oldName:booking.teacher1Name},
-    {key:"t2",label:"③ ครูกรรมการ (ต่างกลุ่มสาระ)",val:t2Id,set:setT2Id,list:teachers,old:booking.teacher2Id,oldName:booking.teacher2Name},
-  ];
-  // ชื่อที่บันทึกลงรายการจอง: ผู้ใช้ → ชื่อบัญชี, ผู้ทรงคุณวุฒิ → "ชื่อ (ผู้ทรงคุณวุฒิ)", ถ้าถูกลบจากรายชื่อแล้วใช้ชื่อเดิมในรายการ
+  const legacyLabels=["① ผู้บริหาร","② ครูกรรมการ (ในกลุ่มสาระ)","③ ครูกรรมการ (ต่างกลุ่มสาระ)"];
+  const slots=seats.map((seat,i)=>({
+    key:i, pick:seat.pick, val:ids[i], set:v=>setIds(p=>p.map((x,j)=>j===i?v:x)),
+    label:custom?`${SEAT_MARK[i]} ${WHO[seat.who]}`:legacyLabels[i],
+    list:seat.who==="exec"?admins:seat.who==="head"?[...teachers,...admins.filter(a=>!teachers.some(t=>t.id===a.id))]:teachers,
+    old:booking[SEAT_FIELDS[i][0]]||"", oldName:booking[SEAT_FIELDS[i][1]],
+  }));
   const name=id=>{ const u=users.find(x=>x.id===id); if(u) return u.displayName||""; const e=experts.find(x=>x.id===id); if(e) return extName(e); return slots.find(x=>x.old===id)?.oldName||""; };
   const changedSubmitted=slots.filter(x=>x.old&&x.old!==x.val&&booking.evals?.[x.old]?.submitted)
     .map(x=>name(x.old)||booking.evals?.[x.old]?.evaluatorName||x.old);
   const changed=slots.some(x=>(x.old||"")!==x.val);
 
   const save=async()=>{
-    if(!adminId||!t1Id||!t2Id){setErr("กรุณาเลือกกรรมการให้ครบ 3 ท่าน");return;}
-    if(new Set([adminId,t1Id,t2Id]).size<3){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
+    if(slots.some(x=>!x.val&&x.pick!=="staff")){setErr(`กรุณาเลือกกรรมการให้ครบ ${seats.length} ท่าน`);return;}
+    const filled=ids.filter(Boolean);
+    if(new Set(filled).size<filled.length){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
     const b=slots.find(x=>x.val!==x.old&&busy(x.val));
     if(b){setErr(`${name(b.val)} มีภารกิจนิเทศในวัน-เวลาเดียวกันแล้ว`);return;}
-    if(changedSubmitted.length&&!window.confirm(`ผลการประเมินของ ${changedSubmitted.join(", ")} จะถูกลบ เพราะไม่ได้เป็นกรรมการแล้ว\nยืนยันการเปลี่ยนกรรมการ?`)) return;
+    if(changedSubmitted.length&&!window.confirm(`ผลการประเมินของ ${changedSubmitted.join(", ")} จะถูกลบ เพราะไม่ได้เป็นกรรมการแล้ว\nยืนยันการเปลี่ยนกรรมการหรือไม่?`)) return;
     setSaving(true);
     try{
-      const keep=new Set([adminId,t1Id,t2Id]);
-      const evals=Object.fromEntries(Object.entries(booking.evals||{}).filter(([id])=>keep.has(id)));
-      await onSave({...booking,
-        adminId,adminName:name(adminId),
-        teacher1Id:t1Id,teacher1Name:name(t1Id),
-        teacher2Id:t2Id,teacher2Name:name(t2Id),
-        teacher2Drawn:t2Id===booking.teacher2Id?booking.teacher2Drawn!==false:false,
-        // จำคนที่จุ่มได้เดิมไว้ แม้แอดมินเปลี่ยนกรรมการ → ยังนับว่าถูกจุ่มแล้วในภาคเรียนนี้
-        drawnId:booking.drawnId||(booking.teacher2Drawn!==false?booking.teacher2Id:"")||"",
+      const evals=Object.fromEntries(Object.entries(booking.evals||{}).filter(([id])=>filled.includes(id)));
+      const data={};
+      seats.forEach((_,i)=>{ const [idKey,nameKey]=SEAT_FIELDS[i]; data[idKey]=ids[i]; data[nameKey]=ids[i]?name(ids[i]):""; });
+      await onSave({...booking,...data,
+        ...(custom?{}:{
+          teacher2Drawn:ids[2]===booking.teacher2Id?booking.teacher2Drawn!==false:false,
+          // จำคนที่จุ่มได้เดิมไว้ แม้แอดมินเปลี่ยนกรรมการ → ยังนับว่าถูกจุ่มแล้วในภาคเรียนนี้
+          drawnId:booking.drawnId||(booking.teacher2Drawn!==false?booking.teacher2Id:"")||""}),
         evals,committeeEditedAt:new Date().toISOString()});
       onClose();
     }catch{ setErr("บันทึกไม่สำเร็จ กรุณาลองใหม่"); setSaving(false); }
@@ -2157,7 +2174,7 @@ function CommitteeEditModal({booking,users,bookings,experts=[],onClose,onSave}){
         </div>
         <div style={{padding:20}}>
           {slots.map(x=>{
-            const others=slots.filter(o=>o.key!==x.key).map(o=>o.val);
+            const others=slots.filter(o=>o.key!==x.key).map(o=>o.val).filter(Boolean);
             const submitted=x.old&&booking.evals?.[x.old]?.submitted;
             return (
               <div key={x.key} className="frow">
@@ -2209,8 +2226,7 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
   const [physRoom,setPhysRoom]=useState("");
   const [date,setDate]=useState("");
   const [time,setTime]=useState("");
-  const [c,setC]=useState({admin:"",t1:"",t2:""});
-  const [touched,setTouched]=useState({admin:false});
+  const [c,setC]=useState({});
   const [err,setErr]=useState("");
   const [saving,setSaving]=useState(false);
 
@@ -2219,10 +2235,13 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
   const teachers=approved.filter(isTeacherUser).sort((a,b)=>(a.displayName||"").localeCompare(b.displayName||"","th"));
   const admins=approved.filter(isAdminUser);
   const teacher=users.find(u=>u.id===teacherId)||null;
-  const lockedAdmin=teacher?lockedSupervisorFor(teacher,admins,settings):null;
-  // กรรมการท่านที่ 1: ถ้ายังไม่ได้เลือกเอง ใช้ผู้บริหารประจำกลุ่มสาระของครูคนนั้น
-  const adminId=touched.admin?c.admin:(c.admin||lockedAdmin?.id||"");
-  const ids={admin:adminId,t1:c.t1,t2:c.t2};
+  const seats=seatsOf(settings), standard=isDefaultSeats(seats);
+  const lockedFor=seat=>!teacher||seat.pick!=="locked" ? null
+    : seat.who==="exec" ? lockedSupervisorFor(teacher,admins,settings)
+    : approved.find(u=>u.id===settings.groupHeads?.[supervisorKeyOf(teacher)]&&u.id!==teacher.id)||null;
+  const lockedPeople=seats.map(lockedFor);
+  // ตำแหน่งที่ระบบล็อก: ถ้ายังไม่ได้เลือกเอง ใส่คนที่โรงเรียนกำหนดไว้ให้อัตโนมัติ
+  const ids=seats.map((_,i)=>c[i]??(lockedPeople[i]?.id||""));
   const blk=blockedMap(blockedDates);
   const slotChosen=!!(date&&time);
   const busy=id=>slotChosen&&!!id&&userBusy(id,date,time,bookings);
@@ -2230,14 +2249,16 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
   const teachNote=id=>{ if(!slotChosen) return ""; const u=users.find(x=>x.id===id); if(!u) return ""; const v=teachingAt(u,date,time,tt); return v===true?" · มีคาบสอน":v===false?" · ว่าง":""; };
   const teacherBusy=teacherId&&slotChosen&&userBusy(teacherId,date,time,bookings);
 
-  const slots=[
-    {key:"admin",label:"① กรรมการท่านที่ 1 (ผู้บริหาร)",people:[...admins,...teachers.filter(t=>!isAdminUser(t))]},
-    {key:"t1",label:"② กรรมการท่านที่ 2 (ครูในกลุ่มสาระ)",people:teachers},
-    {key:"t2",label:"③ กรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ)",people:teachers},
-  ];
-  const sortFor=(key,list)=>{
-    if(!teacher||key==="admin") return list;
-    const same=key==="t1";   // ท่านที่ 2 ครูกลุ่มเดียวกันขึ้นก่อน, ท่านที่ 3 ครูต่างกลุ่มขึ้นก่อน
+  const stdLabels=["① กรรมการท่านที่ 1 (ผู้บริหาร)","② กรรมการท่านที่ 2 (ครูในกลุ่มสาระ)","③ กรรมการท่านที่ 3 (ครูต่างกลุ่มสาระ)"];
+  const adminsFirst=[...admins,...teachers.filter(t=>!isAdminUser(t))];
+  const slots=seats.map((seat,i)=>({
+    key:i, who:seat.who, pick:seat.pick,
+    label:standard?stdLabels[i]:`${SEAT_MARK[i]} กรรมการท่านที่ ${i+1} (${WHO[seat.who]})`,
+    people:seat.who==="exec"||seat.who==="head"?adminsFirst:teachers,
+  }));
+  const sortFor=(who,list)=>{
+    if(!teacher||who==="exec"||who==="any") return list;
+    const same=who!=="other";   // ครูกลุ่มเดียวกันขึ้นก่อน ยกเว้นตำแหน่งครูต่างกลุ่มสาระ
     return [...list].sort((a,b)=>((a.subjectGroup===teacher.subjectGroup)===same?0:1)-((b.subjectGroup===teacher.subjectGroup)===same?0:1));
   };
 
@@ -2247,10 +2268,11 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
     if(!subject.trim()||!grade||!roomNum||!physRoom.trim()){setErr("กรุณากรอกรายวิชา ระดับชั้น ห้องเรียน และห้องที่สอนให้ครบ");return;}
     if(!date||!time){setErr("กรุณาเลือกวันและคาบ");return;}
     if(teacherBusy){setErr(`${teacher.displayName} มีรายการนิเทศ (หรือเป็นกรรมการ) ในวัน-คาบนี้แล้ว`);return;}
-    if(!ids.admin||!ids.t1||!ids.t2){setErr("กรุณาเลือกกรรมการให้ครบ 3 ท่าน");return;}
-    if(new Set([ids.admin,ids.t1,ids.t2]).size<3){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
-    if([ids.admin,ids.t1,ids.t2].includes(teacherId)){setErr("ครูผู้รับการนิเทศเป็นกรรมการของตนเองไม่ได้");return;}
-    const b=[ids.admin,ids.t1,ids.t2].find(busy);
+    if(slots.some((x,i)=>!ids[i]&&x.pick!=="staff")){setErr(`กรุณาเลือกกรรมการให้ครบ ${seats.length} ท่าน`);return;}
+    const filled=ids.filter(Boolean);
+    if(new Set(filled).size<filled.length){setErr("กรรมการแต่ละท่านต้องไม่ซ้ำกัน");return;}
+    if(filled.includes(teacherId)){setErr("ครูผู้รับการนิเทศเป็นกรรมการของตนเองไม่ได้");return;}
+    const b=filled.find(busy);
     if(b){setErr(`${nameOf(b)} มีภารกิจนิเทศในวัน-คาบนี้แล้ว`);return;}
     const warn=[];
     if(!isSchoolDay(date)) warn.push("วันที่เลือกเป็นวันเสาร์-อาทิตย์");
@@ -2263,9 +2285,7 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
         id:uid(),teacherId,teacherName:teacher.displayName,teacherEmail:teacher.email||"",
         subjectGroup:teacher.subjectGroup||"",
         subject:subject.trim(),classRoom:`${grade}/${roomNum} (ห้อง ${physRoom.trim()})`,
-        adminId:ids.admin,adminName:nameOf(ids.admin),
-        teacher1Id:ids.t1,teacher1Name:nameOf(ids.t1),
-        teacher2Id:ids.t2,teacher2Name:nameOf(ids.t2),teacher2Drawn:false,
+        ...seatData(seats,ids,nameOf),teacher2Drawn:false,
         date,time,evals:{},createdAt:new Date().toISOString(),createdByAdmin:true,
       });
       onClose(`✅ ลงตารางนิเทศให้ ${teacher.displayName} — ${fmtDate(date)} ${time.replace("\n"," ")} เรียบร้อยแล้ว`);
@@ -2279,7 +2299,7 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
         <div style={{position:"sticky",top:0,zIndex:1,background:"linear-gradient(135deg,#1E3A8A 0%,#1E2F6B 100%)",color:"#fff",padding:"16px 20px",borderRadius:"18px 18px 0 0",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
           <div>
             <div style={{fontWeight:700,fontSize:16}}>➕ ลงตารางนิเทศให้ครู</div>
-            <div style={{fontSize:12,opacity:.85}}>ผู้ดูแลระบบกำหนดวัน คาบ และกรรมการเองครบ 3 ท่าน (ไม่ใช้กล่องจุ่ม)</div>
+            <div style={{fontSize:12,opacity:.85}}>ผู้ดูแลระบบกำหนดวัน คาบ และกรรมการเองครบ {seats.length} ท่าน (ไม่ใช้กล่องจุ่ม)</div>
           </div>
           <button onClick={()=>onClose()} aria-label="ปิด" style={{background:"rgba(255,255,255,.15)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:18,cursor:"pointer",lineHeight:1,borderRadius:8,padding:"4px 11px"}}>✕</button>
         </div>
@@ -2287,7 +2307,7 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
           <div style={sec}>👩‍🏫 ครูผู้รับการนิเทศ และรายวิชา</div>
           <div className="frow">
             <label className="flbl">ครูผู้รับการนิเทศ *</label>
-            <select className="inp" value={teacherId} onChange={e=>{setTeacherId(e.target.value);setErr("");}}>
+            <select className="inp" value={teacherId} onChange={e=>{setTeacherId(e.target.value);setC(p=>Object.fromEntries(Object.entries(p).filter(([i])=>seats[i]?.pick!=="locked")));setErr("");}}>
               <option value="">- เลือกครู -</option>
               {teachers.map(t=><option key={t.id} value={t.id}>{t.displayName}{t.subjectGroup?` (${groupLabel(t)})`:""}</option>)}
             </select>
@@ -2299,16 +2319,16 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(150px,100%),1fr))",gap:"0 12px"}}>
             <div className="frow">
               <label className="flbl">ระดับชั้น *</label>
-              <select className="inp" value={grade} onChange={e=>setGrade(e.target.value)}>
+              <select className="inp" value={grade} onChange={e=>{setGrade(e.target.value);setRoomNum("");}}>
                 <option value="">- เลือก -</option>
-                {[1,2,3,4,5,6].map(m=><option key={m} value={`ม.${m}`}>ม.{m}</option>)}
+                {CLASS_LEVELS.map(l=><option key={l.name} value={l.name}>{l.name}</option>)}
               </select>
             </div>
             <div className="frow">
               <label className="flbl">ห้องเรียน *</label>
               <select className="inp" value={roomNum} onChange={e=>setRoomNum(e.target.value)} disabled={!grade}>
                 <option value="">- เลือก -</option>
-                {[1,2,3,4,5,6,7,8,9].map(r=><option key={r} value={r}>/{r}</option>)}
+                {roomsOf(grade).map(r=><option key={r} value={r}>/{r}</option>)}
               </select>
             </div>
             <div className="frow">
@@ -2338,15 +2358,15 @@ function AdminBookingModal({users,bookings,settings,blockedDates=[],tt,onClose,o
           {date&&(date in blk)&&<div style={{fontSize:12.5,color:"#991B1B",background:"#FEF2F2",border:"1px solid #FECACA",borderRadius:8,padding:"7px 11px",marginBottom:12}}>🚫 วันปิดทำการ{blk[date]?`: ${blk[date]}`:""} — ลงตารางได้ แต่ระบบจะถามยืนยัน</div>}
           {date&&!isSchoolDay(date)&&<div style={{fontSize:12.5,color:"#92400E",background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:8,padding:"7px 11px",marginBottom:12}}>⚠️ วันเสาร์-อาทิตย์</div>}
 
-          <div style={sec}>👥 คณะกรรมการ 3 ท่าน</div>
+          <div style={sec}>👥 คณะกรรมการ {seats.length} ท่าน</div>
           {slots.map(x=>{
-            const others=slots.filter(o=>o.key!==x.key).map(o=>ids[o.key]);
+            const others=ids.filter((id,j)=>j!==x.key&&id);
             const val=ids[x.key];
-            const people=sortFor(x.key,x.people).filter(u=>u.id!==teacherId&&!others.includes(u.id));
+            const people=sortFor(x.who,x.people).filter(u=>u.id!==teacherId&&!others.includes(u.id));
             return (
               <div key={x.key} className="frow">
-                <label className="flbl">{x.label} *{x.key==="admin"&&lockedAdmin&&!touched.admin&&<span style={{color:"var(--TS)",fontWeight:500}}> · ใส่ผู้บริหารประจำกลุ่มสาระให้อัตโนมัติ (เปลี่ยนได้)</span>}</label>
-                <select className="inp" value={val} onChange={e=>{const v=e.target.value; setC(p=>({...p,[x.key]:v})); if(x.key==="admin") setTouched({admin:true}); setErr("");}}>
+                <label className="flbl">{x.label}{x.pick==="staff"?"":" *"}{lockedPeople[x.key]&&c[x.key]===undefined&&<span style={{color:"var(--TS)",fontWeight:500}}> · ใส่{x.who==="exec"?"ผู้บริหารประจำกลุ่มสาระ":"หัวหน้ากลุ่มสาระ"}ให้อัตโนมัติ (เปลี่ยนได้)</span>}</label>
+                <select className="inp" value={val} onChange={e=>{const v=e.target.value; setC(p=>({...p,[x.key]:v})); setErr("");}}>
                   <option value="">- เลือก -</option>
                   {people.map(u=>{
                     const b=busy(u.id);
@@ -2402,7 +2422,7 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
   const visible = isTeacherView ? mineOrAll : mineOrAll.filter(b=>
     (!groupF||groupOfB(b)===groupF) &&
     (!statusF||(statusF==="done"?isFullyEval(b):!isFullyEval(b))) &&
-    (!qq||[b.teacherName,b.subject,b.classRoom,b.adminName,b.teacher1Name,b.teacher2Name].some(x=>(x||"").toLowerCase().includes(qq)))
+    (!qq||[b.teacherName,b.subject,b.classRoom,b.adminName,b.teacher1Name,b.teacher2Name,b.member4Name,b.member5Name].some(x=>(x||"").toLowerCase().includes(qq)))
   );
   const [sortConfig,setSortConfig]=useState({key:"date",direction:"asc"});
   const handleSort=(key)=>{
@@ -2415,7 +2435,7 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
       case "classRoom": return b.classRoom||"";
       case "date": return b.date||"";
       case "time": return b.time||"";
-      case "status": { const total=evalIds(b).length||1; return isFullyEval(b)?1:submittedCount(b)/total; }
+      case "status": { const total=seatCount(b)||1; return isFullyEval(b)?1:submittedCount(b)/total; }
       case "score": { const sc=calcAvgScore(b,structure); return sc?sc.avgPct:-1; }
       default: return "";
     }
@@ -2433,14 +2453,15 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
     const BOM = "﻿";
 
     const dimNames = structure.flatMap(d => d.items.map(i => i.name));
+    const custom = sorted.some(b=>b.seats);
 
     const headers = isTeacher
       ? ["ลำดับ","วิชา","ระดับชั้น/ห้อง","วันที่","คาบ","สถานะ","คะแนนเฉลี่ย","ร้อยละ","ระดับ","จุดเด่น","จุดที่ควรพัฒนา"]
-      : ["ลำดับ","ชื่อ-สกุลครู","กลุ่มสาระ","วิชา","ระดับชั้น/ห้อง","วันที่","คาบ","ผู้บริหาร","กรรมการ 1","กรรมการ 2","สถานะ",...dimNames,"คะแนนรวม","คะแนนเต็ม","ร้อยละ","ระดับ","จุดเด่นรวม","จุดที่ควรพัฒนารวม"];
+      : ["ลำดับ","ชื่อ-สกุลครู","กลุ่มสาระ","วิชา","ระดับชั้น/ห้อง","วันที่","คาบ",...(custom?["กรรมการท่านที่ 1","กรรมการท่านที่ 2","กรรมการท่านที่ 3","กรรมการท่านที่ 4","กรรมการท่านที่ 5"]:["ผู้บริหาร","กรรมการ 1","กรรมการ 2"]),"สถานะ",...dimNames,"คะแนนรวม","คะแนนเต็ม","ร้อยละ","ระดับ","จุดเด่นรวม","จุดที่ควรพัฒนารวม"];
 
     const rows = sorted.map((b, idx) => {
       const sc = calcAvgScore(b, structure);
-      const statusLabel = isFullyEval(b) ? "ประเมินครบแล้ว" : `รอประเมิน (${submittedCount(b)}/${evalIds(b).length})`;
+      const statusLabel = isFullyEval(b) ? "ประเมินครบแล้ว" : `รอประเมิน (${submittedCount(b)}/${seatCount(b)})`;
       const grade = sc ? gradeOf(sc.avgPct).label : "";
       const allStrengths = evalIds(b).map(eid => b.evals?.[eid]?.strengthComments).filter(Boolean).join(" | ");
       const allImprove = evalIds(b).map(eid => b.evals?.[eid]?.improveComments).filter(Boolean).join(" | ");
@@ -2466,7 +2487,7 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
 
       return [
         idx + 1, b.teacherName, b.subjectGroup || "", b.subject, b.classRoom, b.date, b.time,
-        b.adminName, b.teacher1Name, b.teacher2Name,
+        b.adminName, b.teacher1Name, b.teacher2Name, ...(custom?[b.member4Name||"", b.member5Name||""]:[]),
         statusLabel, ...dimScores,
         sc ? sc.avgTotal : "", sc ? sc.maxTotal : "", sc ? sc.avgPct : "", grade, allStrengths, allImprove
       ];
@@ -2571,10 +2592,10 @@ function SummaryPage({currentUser,bookings,allBookings,structure,users,settings,
       <div class="info-item"><div class="info-lbl">ระดับชั้น / ห้อง</div><div class="info-val">${b.classRoom}</div></div>
       <div class="info-item"><div class="info-lbl">วันที่นิเทศ</div><div class="info-val">${fmtDate(b.date)}</div></div>
       <div class="info-item"><div class="info-lbl">คาบเรียน</div><div class="info-val">${b.time}</div></div>
-${!isTeacher ? `
+${!isTeacher ? (b.seats ? `<div class="info-item" style="grid-column:span 3"><div class="info-lbl">คณะกรรมการ</div><div class="info-val">${committeeNames(b)}</div></div>` : `
 <div class="info-item"><div class="info-lbl">ผู้บริหาร</div><div class="info-val">${b.adminName}</div></div>
 <div class="info-item" style="grid-column:span 2"><div class="info-lbl">ครูกรรมการ</div><div class="info-val">${b.teacher1Name} | ${b.teacher2Name}</div></div>
-` : ""}      <div class="info-item"><div class="info-lbl">สถานะ</div><div class="info-val" style="color:#065F46">✅ ประเมินครบแล้ว (${sc?.count || 0} คน)</div></div>
+`) : ""}      <div class="info-item"><div class="info-lbl">สถานะ</div><div class="info-val" style="color:#065F46">✅ ประเมินครบแล้ว (${sc?.count || 0} คน)</div></div>
     </div>
     <!-- คะแนนรายด้าน (ครูเห็นได้ แต่ไม่เห็นชื่อกรรมการ) -->
     <div class="sec">ผลการประเมินรายข้อ</div>
@@ -2685,7 +2706,7 @@ ${!isTeacher ? `
                     {t.period&&<div style={{fontSize:11.5,color:"var(--TS)",marginTop:2}}>{t.range}</div>}
                   </>);})()}</td>
                   <td data-label={isTeacherView?"สถานะ":"กรรมการ / สถานะ"} style={{padding:"12px 10px"}}>
-                    {isFullyEval(b)?<span className="badge-d">✅ ครบ</span>:<span className="badge-part">⏳ {submittedCount(b)}/{evalIds(b).length}</span>}
+                    {isFullyEval(b)?<span className="badge-d">✅ ครบ</span>:<span className="badge-part">⏳ {submittedCount(b)}/{seatCount(b)}</span>}
                     {!isTeacherView&&(
                       <div style={{display:"flex",flexDirection:"column",gap:4,marginTop:7}}>
                         {committeeOf(b).map(e=>(
@@ -2734,7 +2755,7 @@ ${!isTeacher ? `
             <div style={{padding:18}}>
               {evalIds(detail).map((eid,idx)=>{
                 const ev=detail.evals?.[eid];
-                const nm=detail.adminId===eid?detail.adminName:detail.teacher1Id===eid?detail.teacher1Name:detail.teacher2Name;
+                const nm=members(detail).find(m=>m.id===eid)?.name;
                 const r=calcOneEval(ev,structure);
 
                 // ── ครูเห็นแค่ข้อเสนอแนะ ไม่เห็นชื่อ/คะแนน ──
@@ -2794,6 +2815,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
   const uname=id=>users.find(u=>u.id===id)?.displayName||"(ไม่พบผู้ใช้)";
   const rows=[];
   bookings.filter(b=>inTerm(b,term)).forEach(b=>{
+    if(b.seats){ drawnOf(b).forEach(id=>rows.push({id,b,changed:false})); return; }
     const id=b.drawnId||(b.teacher2Drawn!==false?b.teacher2Id:"");
     if(id) rows.push({id,b,changed:!!b.drawnId&&b.drawnId!==b.teacher2Id});
   });
@@ -2802,7 +2824,7 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
   const teachers=users.filter(u=>u.role==="teacher"&&u.approved);
   const remaining=teachers.filter(u=>!drawnSet.has(u.id)).sort((a,b)=>(a.subjectGroup||"").localeCompare(b.subjectGroup||"")||(a.displayName||"").localeCompare(b.displayName||"","th"));
   // การจองที่แอดมินแก้กรรมการไปแล้วโดยไม่รู้ว่าเดิมจุ่มได้ใคร → ให้แอดมินระบุเอง
-  const unknown=bookings.filter(b=>inTerm(b,term)&&b.committeeEditedAt&&b.teacher2Drawn===false&&!b.drawnId).sort((a,b)=>a.date.localeCompare(b.date));
+  const unknown=bookings.filter(b=>inTerm(b,term)&&b.committeeEditedAt&&!b.seats&&b.teacher2Drawn===false&&!b.drawnId).sort((a,b)=>a.date.localeCompare(b.date));
   const saveDrawn=async b=>{ const id=pick[b.id]; if(!id) return; setBusyId(b.id); await onUpdateBooking({...b,drawnId:id}); setBusyId(""); };
   const dupIds=new Set(rows.filter((r,i)=>rows.findIndex(x=>x.id===r.id)!==i).map(r=>r.id));
   return(
@@ -2916,6 +2938,17 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
     await onSaveSettings({...settings,groupSupervisors:gs,teacherSupervisors:ts});
     setSupMsg("✅ บันทึกผู้บริหารประจำกลุ่มสาระเรียบร้อยแล้ว"); setTimeout(()=>setSupMsg(""),3000);
     setSupSaving(false);
+  };
+  const saveOrThrow = async next => { if(!await onSaveSettings(next)) throw new Error("save failed"); };
+  // เปลี่ยนชื่อกลุ่ม: ย้ายครูและผู้บริหารประจำกลุ่มตามชื่อใหม่
+  const saveGroups = async (subjectGroups, renames) => {
+    const moved = users.filter(u=>Object.hasOwn(renames,u.subjectGroup));
+    await Promise.all(moved.map(u=>updateDoc(userRef(u.id),{ subjectGroup:renames[u.subjectGroup], ...(u.subjectGroup===SCI_GROUP?{subjectTrack:""}:{}) })));
+    const keyFor = k => Object.hasOwn(renames,k) ? renames[k] : k;
+    const groupSupervisors = Object.fromEntries(Object.entries(settings.groupSupervisors||{}).map(([k,id])=>[keyFor(k),id]));
+    const groupHeads = Object.fromEntries(Object.entries(settings.groupHeads||{}).map(([k,id])=>[keyFor(k),id]));
+    setGroupSup(p=>Object.fromEntries(Object.entries(p).map(([k,id])=>[keyFor(k),id])));
+    if(!await onSaveSettings({...settings,subjectGroups,groupSupervisors,groupHeads})) throw new Error("save failed");
   };
   const [ttMap, setTtMap] = useState(()=>({...(settings.timetableMap||{})}));
   const [ttFilter, setTtFilter] = useState("unmatched");
@@ -3040,7 +3073,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
     <div>
       <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
       <div className="tabs-scroll" role="tablist">
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["draw","🎲 การจุ่มกรรมการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
+        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["periods","⏰ คาบเรียน"],["groups","📚 กลุ่มสาระ"],["classes","🚪 ชั้น/ห้อง"],["committee","👥 กรรมการ"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["draw","🎲 การจุ่มกรรมการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
           <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
         ))}
       </div>
@@ -3056,6 +3089,10 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
           <button onClick={saveGeneral} disabled={saving} className="btn bp">💾 {saving?"กำลังบันทึก...":"บันทึกการตั้งค่า"}</button>
         </div>
       )}
+      {tab==="periods"&&<PeriodsEditor settings={settings} onSave={saveOrThrow}/>}
+      {tab==="classes"&&<ClassLevelsEditor settings={settings} onSave={saveOrThrow}/>}
+      {tab==="committee"&&<CommitteeEditor settings={settings} groupRows={SUPERVISOR_ROWS} people={users.filter(u=>u.approved&&(isTeacherUser(u)||isAdminUser(u)))} onSave={saveOrThrow}/>}
+      {tab==="groups"&&<GroupsEditor settings={settings} countOf={g=>users.filter(u=>u.subjectGroup===g).length} onSave={saveGroups}/>}
       {tab==="supervisors"&&(
         <div className="card" style={{maxWidth:760}}>
           <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:6}}>ผู้บริหารประจำกลุ่มสาระ</h3>
@@ -3939,6 +3976,7 @@ export default function App() {
     })();
   },[memberId]);
 
+  applySchoolConfig(settings);
   const terms = settings.terms||[];
   const schoolName = settings.schoolName || school?.name || "";
   const shownSettings = {...settings, schoolName};
@@ -3975,7 +4013,7 @@ export default function App() {
   const deleteBooking = async (id) => await deleteDoc(bkRef(id));
   // เขียนเฉพาะผลของกรรมการคนนั้น — ไม่ทับผลของคนอื่นที่บันทึกระหว่างเปิดแบบฟอร์มค้างไว้
   const saveEval = async (bookingId, evaluatorId, data) => await updateDoc(bkRef(bookingId),{[`evals.${evaluatorId}`]:data});
-  const saveSettings  = async (s)  => { setSettings(s); await fsSet("settings",s); };
+  const saveSettings  = async (s)  => { setSettings(s); return fsSet("settings",s); };
   const saveStructure = async (st) => { setStructure(st); await fsSet("structure",st); };
   const saveBlocked   = async (bd) => { const v=normBlocked(bd); setBlockedDates(v); await fsSet("blockedDates",v); };
   const saveTimetable = async (td) => { setTtDoc(td); await fsSet("timetable",td); };
@@ -4021,7 +4059,7 @@ export default function App() {
   const extPendingCount = isSysAdmin ? termBookings.filter(b=>b.date<=today()).reduce((n,b)=>n+extPendingOf(b).length,0) : 0;
   const pendingCount=currentUser?termBookings.filter(b=>
     !b.evals?.[currentUser.id]?.submitted&&
-    (b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
+    evalIds(b).includes(currentUser.id)
   ).length:0;
 
   if(school===null||school?.active===false) return <SchoolPicker inactive={school?.active===false}/>;

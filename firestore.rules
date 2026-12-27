@@ -73,7 +73,8 @@ service cloud.firestore {
             && d.keys().size() <= 40;
       }
       function isCommittee(b) {
-        return request.auth.uid in [b.get('adminId', ''), b.get('teacher1Id', ''), b.get('teacher2Id', '')];
+        return request.auth.uid in [b.get('adminId', ''), b.get('teacher1Id', ''), b.get('teacher2Id', ''),
+                                    b.get('member4Id', ''), b.get('member5Id', '')];
       }
       // กรรมการแก้ได้เฉพาะผลประเมินของตัวเองในรายการที่ตนเป็นกรรมการ
       function onlyMyEval() {
