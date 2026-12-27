@@ -164,7 +164,7 @@ export function CommitteeEditor({settings,groupRows,people,onSave}){
         <button className="btn bx" disabled={seats.length>=MAX_SEATS} onClick={()=>{setSeats(p=>[...p,{who:"any",pick:"teacher"}]);setMsg("");}}>➕ เพิ่มกรรมการ</button>
         <button className="btn bx" onClick={()=>{setSeats(DEFAULT_SEATS.map(s=>({...s})));setMsg("");}}>↺ ใช้แบบเริ่มต้น 3 ท่าน</button>
       </div>
-      {seats.some(s=>s.who==="exec"&&s.pick==="locked")&&<p style={{fontSize:12.5,color:"var(--TS)",marginBottom:14}}>🔒 ผู้บริหารที่ล็อกให้แต่ละกลุ่มสาระหรือรายบุคคล กำหนดที่แท็บ "ผู้บริหารประจำกลุ่ม"</p>}
+      {seats.some(s=>s.who==="exec"&&s.pick==="locked")&&<p style={{fontSize:12.5,color:"var(--TS)",marginBottom:14}}>🔒 ผู้บริหารที่ล็อกให้แต่ละกลุ่มสาระหรือรายบุคคล กำหนดที่เมนู "ผู้บริหารประจำกลุ่มสาระ"</p>}
       {seats.some(s=>s.who==="head")&&(
         <div style={{marginBottom:16}}>
           <h4 style={{fontWeight:700,color:"var(--P)",fontSize:14,marginBottom:8}}>หัวหน้ากลุ่มสาระ</h4>

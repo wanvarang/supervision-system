@@ -1,5 +1,5 @@
 import { SEAT_FIELDS, WHO, seatsOf, bookingSeats, seatTag, members, evalIds, vacantSeats, seatCount, isFullyEval, drawnOf, seatData, isDefaultSeats } from "./committee.js";
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from "react";
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc,
   collection, onSnapshot, query, where, writeBatch
@@ -478,6 +478,12 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
 .nav-item:hover{background:rgba(255,255,255,.08);}
 .nav-item.active{background:rgba(255,255,255,.14);box-shadow:inset 3px 0 0 #38BDF8;color:#fff;font-weight:700;}
 .nav-ic{width:22px;text-align:center;font-size:16px;flex-shrink:0;}
+.side-sub{display:flex;flex-direction:column;gap:1px;margin:2px 0 6px 12px;padding-left:8px;border-left:1px solid rgba(255,255,255,.18);}
+.side-sub-title{font-size:11px;font-weight:700;color:#7DD3FC;padding:8px 10px 3px;}
+.side-nav .nav-item{flex-shrink:0;}
+.nav-item.sub{padding:7px 10px;font-size:13px;gap:8px;line-height:1.35;}
+.nav-item.sub .nav-ic{width:18px;font-size:13px;}
+.settings-picker{display:none;margin-bottom:16px;font-weight:700;}
 .nav-badge{background:#F59E0B;color:#1a0000;border-radius:20px;padding:0 7px;font-size:11px;font-weight:800;}
 .side-logout{margin:6px 12px 14px;width:auto;color:#FECACA;border-top:1px solid rgba(255,255,255,.08);}
 .side-logout:hover{background:rgba(220,38,38,.22);}
@@ -494,6 +500,7 @@ body,#root{font-family:var(--font-th);background:var(--BG);color:var(--T);min-he
   .sidebar.open{transform:none;}
   .side-backdrop{display:block;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:350;animation:fadeUp .15s ease-out;}
   .app-main{margin-left:0;}
+  .settings-picker{display:block;}
   .topbar{padding:8px 14px;}
   .topbar-title{font-size:16px;}
   .tb-clock{display:none;}
@@ -2878,8 +2885,23 @@ function DrawStatusPanel({settings,users,bookings,onUpdateBooking}){
   );
 }
 
-function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUpdateBooking,onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc}){
-  const [tab, setTab] = useState("general");
+// เมนูย่อยของหน้าตั้งค่า (แสดงในแถบด้านข้าง และเป็นรายการเลือกบนมือถือ)
+const SETTINGS_MENU = [
+  {group:"ข้อมูลโรงเรียน", items:[
+    ["general","🏫","ข้อมูลทั่วไป"],["groups","📚","กลุ่มสาระ / แผนก"],["classes","🚪","ระดับชั้นและห้อง"]]},
+  {group:"ปฏิทินและเวลาเรียน", items:[
+    ["terms","📆","ภาคเรียน"],["periods","⏰","คาบเรียน"],["timetable","🕘","ตารางสอนครู"],["blocked","🗓️","วันหยุด / ปิดทำการ"]]},
+  {group:"การนิเทศและประเมิน", items:[
+    ["structure","📋","แบบประเมิน"],["committee","👥","คณะกรรมการประเมิน"],["supervisors","👔","ผู้บริหารประจำกลุ่มสาระ"],
+    ["experts","🎓","ผู้ทรงคุณวุฒิ"],["draw","🎲","ผลการสุ่มกรรมการ"]]},
+];
+const settingsSection = key => {
+  for(const {group,items} of SETTINGS_MENU){ const f=items.find(i=>i[0]===key); if(f) return {group,key:f[0],icon:f[1],label:f[2]}; }
+  return settingsSection("general");
+};
+
+function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUpdateBooking,onSaveSettings,onSaveStructure,onSaveBlocked,tt,onSaveTimetable,onSaveTtExc,section,onSection}){
+  const tab = settingsSection(section).key;
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
   const [sTtUrl, setSTtUrl] = useState(settings.timetableUrl||"");
@@ -3071,12 +3093,12 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
 
   return(
     <div>
-      <PageHeader icon="⚙️" title="ตั้งค่าระบบ" subtitle="จัดการข้อมูลโรงเรียน ภาคเรียน โครงสร้างการประเมิน และวันหยุด"/>
-      <div className="tabs-scroll" role="tablist">
-        {[["general","🏫 ทั่วไป"],["terms","📆 ภาคเรียน"],["periods","⏰ คาบเรียน"],["groups","📚 กลุ่มสาระ"],["classes","🚪 ชั้น/ห้อง"],["committee","👥 กรรมการ"],["supervisors","👔 ผู้บริหารประจำกลุ่ม"],["timetable","🕘 ตารางสอน"],["structure","📋 โครงสร้างการประเมิน"],["blocked","🗓️ วันหยุด/ปิดทำการ"],["draw","🎲 การจุ่มกรรมการ"],["experts","🎓 ผู้ทรงคุณวุฒิ"]].map(([k,lb])=>(
-          <button key={k} className={`tab-btn${tab===k?" active":""}`} onClick={()=>setTab(k)}>{lb}</button>
+      <PageHeader icon={settingsSection(tab).icon} title={settingsSection(tab).label} subtitle={`ตั้งค่าระบบ · ${settingsSection(tab).group}`}/>
+      <select className="inp settings-picker" aria-label="เลือกหัวข้อการตั้งค่า" value={tab} onChange={e=>onSection(e.target.value)}>
+        {SETTINGS_MENU.map(({group,items})=>(
+          <optgroup key={group} label={group}>{items.map(([k,icon,lb])=><option key={k} value={k}>{icon} {lb}</option>)}</optgroup>
         ))}
-      </div>
+      </select>
       {tab==="general"&&(
         <div className="card" style={{maxWidth:540}}>
           <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:18}}>ข้อมูลโรงเรียน</h3>
@@ -3913,7 +3935,8 @@ export default function App() {
   const [booted,   setBooted  ] = useState(false);
   // หน้าปัจจุบันเก็บไว้ใน URL (#/summary) — รีเฟรชแล้วอยู่หน้าเดิม และปุ่มย้อนกลับของเบราว์เซอร์ใช้ได้
   const pageFromHash = () => decodeURIComponent((window.location.hash||"").replace(/^#\/?/,""));
-  const [page, setPageState] = useState(pageFromHash);
+  const [route, setPageState] = useState(pageFromHash);
+  const [page, section] = route.split("/");   // #/settings/periods → หน้า settings หัวข้อ periods
   const setPage = useCallback(p => {
     setPageState(p);
     const h = p ? `#/${p}` : "";
@@ -4101,13 +4124,36 @@ export default function App() {
             </div>
           </div>
           <nav className="side-nav">
-            {navItems.map(([id,icon,lb])=>(
-              <button key={id} className={`nav-item${curPage===id?" active":""}`} onClick={()=>{goPage(id);setMobileMenuOpen(false);}}>
+            {navItems.map(([id,icon,lb])=>(<Fragment key={id}>
+              <button className={`nav-item${curPage===id?" active":""}`} aria-expanded={id==="settings"?curPage==="settings":undefined}
+                onClick={e=>{
+                  goPage(id);
+                  // "ตั้งค่า" กางเมนูย่อย จึงยังไม่ปิดแถบเมนูบนมือถือ
+                  if(id==="settings"){ const el=e.currentTarget; requestAnimationFrame(()=>el.scrollIntoView({block:"nearest"})); }
+                  else setMobileMenuOpen(false);
+                }}>
                 <span className="nav-ic">{icon}</span><span style={{flex:1}}>{lb}</span>
                 {id==="evaluate"&&pendingCount+extPendingCount>0&&<span className="nav-badge">{pendingCount+extPendingCount}</span>}
                 {id==="users"&&resetReqs.length>0&&<span className="nav-badge" title="คำขอรีเซ็ตรหัสผ่าน">🔑 {resetReqs.length}</span>}
+                {id==="settings"&&<span aria-hidden="true" style={{fontSize:11,opacity:.75}}>{curPage==="settings"?"▾":"▸"}</span>}
               </button>
-            ))}
+              {id==="settings"&&curPage==="settings"&&(
+                <div className="side-sub" role="group" aria-label="หัวข้อการตั้งค่า">
+                  {SETTINGS_MENU.map(({group,items})=>(
+                    <Fragment key={group}>
+                      <div className="side-sub-title">{group}</div>
+                      {items.map(([k,ic,name])=>{
+                        const on=settingsSection(section).key===k;
+                        return <button key={k} className={`nav-item sub${on?" active":""}`} aria-current={on?"page":undefined}
+                          onClick={()=>{setPage(`settings/${k}`);setMobileMenuOpen(false);}}>
+                          <span className="nav-ic">{ic}</span><span style={{flex:1}}>{name}</span>
+                        </button>;
+                      })}
+                    </Fragment>
+                  ))}
+                </div>
+              )}
+            </Fragment>))}
           </nav>
           <button className="nav-item side-logout" onClick={handleLogout}><span className="nav-ic">🚪</span><span>ออกจากระบบ</span></button>
         </aside>
@@ -4116,7 +4162,7 @@ export default function App() {
       {currentUser&&(
         <header className="topbar np">
           <button className="nav-toggle topbar-menu" onClick={()=>setMobileMenuOpen(true)} aria-label="เปิดเมนู">☰</button>
-          <h2 className="topbar-title">{curNav?`${curNav[1]} ${curNav[2]}`:""}</h2>
+          <h2 className="topbar-title">{curNav?`${curNav[1]} ${curNav[2]}${curPage==="settings"?` › ${settingsSection(section).label}`:""}`:""}</h2>
           <div className="topbar-user">
             <div style={{fontWeight:700,fontSize:13.5,color:"#172554"}}>{currentUser.displayName}</div>
             <div className="tb-clock" style={{fontSize:11.5,color:"#64748B"}}>🕘 {fmtDate(today())} · {clock}</div>
@@ -4134,7 +4180,7 @@ export default function App() {
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveEval={saveEval}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
-          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onUpdateBooking={updateBooking} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc}/>}
+          {curPage==="settings"&&hasRole(currentUser,"sysadmin")   &&<SettingsPage settings={settings} structure={structure} blockedDates={blockedDates} users={users} bookings={bookings} onUpdateBooking={updateBooking} onSaveSettings={saveSettings} onSaveStructure={saveStructure} onSaveBlocked={saveBlocked} tt={tt} onSaveTimetable={saveTimetable} onSaveTtExc={saveTtExc} section={section} onSection={k=>setPage(`settings/${k}`)}/>}
           {curPage==="profile"                                     &&<ProfileTab currentUser={currentUser}/>}
         </div>)}
       </main>
