@@ -1,36 +1,16 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { initializeApp } from "firebase/app";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, onSnapshot, query, where, connectFirestoreEmulator
+  doc, getDoc, setDoc, updateDoc, deleteDoc,
+  collection, onSnapshot, query, where, writeBatch
 } from "firebase/firestore";
 import {
-  getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword,
+  onAuthStateChanged, signInWithEmailAndPassword,
   createUserWithEmailAndPassword, signOut, updatePassword,
   reauthenticateWithCredential, EmailAuthProvider
 } from "firebase/auth";
-import { TIMETABLE, TIMETABLE_TERM } from "./timetable.js";
+import { db, auth } from "./firebase.js";
+import { SCHOOL_ID, rememberSchool, forgetSchool, schoolUrl } from "./school.js";
 
-// ═══════════════════════════════════════════════
-//  FIREBASE CONFIG
-//═══════════════════════════════════════════════
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
-};
-const app = initializeApp(firebaseConfig);
-const db  = getFirestore(app);
-const auth = getAuth(app);
-// ทดสอบในเครื่องกับ Firebase Emulator (ตั้ง VITE_USE_EMULATORS=1)
-if (import.meta.env.VITE_USE_EMULATORS) {
-  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings:true });
-  connectFirestoreEmulator(db, "127.0.0.1", 8080);
-}
 const MIN_PASSWORD = 6;
 // งานจัดการบัญชีของผู้ดูแลระบบ (เพิ่ม/ลบ/ตั้งรหัส/เปลี่ยนอีเมล) ทำฝั่งเซิร์ฟเวอร์ — ดู api/users.js
 const adminApi = async (action, data) => {
@@ -38,7 +18,7 @@ const adminApi = async (action, data) => {
   const res = await fetch("/api/users", {
     method:"POST",
     headers:{ "Content-Type":"application/json", Authorization:`Bearer ${token}` },
-    body: JSON.stringify({ action, ...data }),
+    body: JSON.stringify({ action, schoolId: SCHOOL_ID, ...data }),
   });
   const out = await res.json().catch(()=>({}));
   if(!res.ok) throw new Error(out.error || `เรียกเซิร์ฟเวอร์ไม่สำเร็จ (${res.status})`);
@@ -56,14 +36,19 @@ const authErrorText = e => ({
   "auth/requires-recent-login":"กรุณาออกจากระบบแล้วเข้าใหม่ ก่อนเปลี่ยนรหัสผ่าน",
 }[e?.code] || "เกิดข้อผิดพลาด กรุณาลองใหม่");
 
-const cfgRef   = (key) => doc(db, "sv_config", key);
-const bkCol    = () => collection(db, "sv_bookings");
-const bkRef    = (id) => doc(db, "sv_bookings", id);
-const usersCol = () => collection(db, "sv_users");
-const userRef  = (id) => doc(db, "sv_users", id);
+// ข้อมูลของแต่ละโรงเรียนอยู่ใต้ schools/{รหัสโรงเรียน}/ เท่านั้น
+const inSchool = (...path) => ["schools", SCHOOL_ID, ...path];
+const schoolRef  = () => doc(db, ...inSchool());
+const accountRef = (uid) => doc(db, "sv_accounts", uid); // บัญชีนี้อยู่โรงเรียนไหน
+const cfgRef   = (key) => doc(db, ...inSchool("sv_config", key));
+const bkCol    = () => collection(db, ...inSchool("sv_bookings"));
+const bkRef    = (id) => doc(db, ...inSchool("sv_bookings", id));
+const usersCol = () => collection(db, ...inSchool("sv_users"));
+const userRef  = (id) => doc(db, ...inSchool("sv_users", id));
+let mainAdminId = ""; // ผู้ดูแลระบบหลักของโรงเรียน ลบหรือลดบทบาทไม่ได้
 // คำขอรีเซ็ตรหัสผ่าน (ส่งจากหน้า login → ผู้ดูแลระบบตั้งรหัสชั่วคราวให้)
-const rrCol    = () => collection(db, "sv_resetRequests");
-const rrRef    = (id) => doc(db, "sv_resetRequests", id);
+const rrCol    = () => collection(db, ...inSchool("sv_resetRequests"));
+const rrRef    = (id) => doc(db, ...inSchool("sv_resetRequests", id));
 const rrIdOf   = (email) => "rr_" + email.toLowerCase().replace(/[^a-z0-9]/g, "_");
 const genTempPassword = () => {
   const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"; // ไม่มีตัวที่สับสน เช่น 0/O 1/l/I
@@ -82,7 +67,7 @@ const fsSet = async (key, val) => {
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const DEFAULT_DOMAIN = "banmi.ac.th";
+const DEFAULT_DOMAIN = ""; // แต่ละโรงเรียนกำหนดเองในหน้าตั้งค่า (เว้นว่าง = ไม่จำกัด)
 const TH_MONTHS   = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
 const TH_MONTHS_S = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
 const WEEKDAYS    = ["อา","จ","อ","พ","พฤ","ศ","ส"];
@@ -156,7 +141,7 @@ const lockedSupervisorFor = (teacher,admins,settings) => {
 };
 const getPrimaryRole = (u) => { const rs=getRoles(u); return ["sysadmin","admin","teacher"].find(r=>rs.includes(r))||rs[0]||"teacher"; };
 const getRoleLabel   = (u) => getRoles(u).map(r=>ROLES[r]||r).join(" / ");
-const DEF_SETTINGS   = { schoolName:"โรงเรียนบ้านหมี่วิทยา", logo:null, domain:DEFAULT_DOMAIN };
+const DEF_SETTINGS   = { schoolName:"", logo:null, domain:DEFAULT_DOMAIN };
 
 const DEF_STRUCTURE = [
   { id:"ds1", name:"การวางแผนการจัดการเรียนรู้", items:[
@@ -260,7 +245,7 @@ const pendingEvaluatorNames = b => evalStatusList(b).filter(e=>!e.submitted).map
 const gradeOf        = pct => pct>=90?{label:"ดีเยี่ยม",color:"#14532D",bg:"#D1FAE5"}:pct>=80?{label:"ดีมาก",color:"#166634",bg:"#DCFCE7"}:pct>=70?{label:"ดี",color:"#78350F",bg:"#FEF3C7"}:pct>=60?{label:"พอใช่",color:"#78350F",bg:"#FEF3C7"}:{label:"ปรับปรุง",color:"#7F1D1D",bg:"#FEE2E2"};
 const userBusy       = (uid2,date,time,bks,excId=null) => { if(!uid2) return false; return bks.some(b=>b.id!==excId&&b.date===date&&b.time===time&&(b.teacherId===uid2||b.adminId===uid2||b.teacher1Id===uid2||b.teacher2Id===uid2)); };
 // ─── ตารางสอน — ใช้หาคาบว่างของครู ───
-// ข้อมูลหลัก: อัปโหลด CSV ใน ตั้งค่า > ตารางสอน (เก็บที่ sv_config/timetable) ถ้ายังไม่เคยอัปโหลดใช้ src/timetable.js
+// ข้อมูลหลัก: อัปโหลด CSV ใน ตั้งค่า > ตารางสอน (เก็บที่ sv_config/timetable) ถ้ายังไม่เคยอัปโหลดจะเป็นตารางว่าง
 // รายการโยก/ยกเว้นรายวัน: sv_config/timetableExceptions = [{id,userId,date,period,status:"busy"|"free",note}]
 const NAME_PREFIX = /^(ว่าที่\s*ร(?:้อย)?\.?\s*ต(?:รี)?\.?(?:หญิง)?|นางสาว|น\.ส\.|นาง|นาย|ครู|ดร\.|Mrs?\.|Ms\.|Miss)\s*/i;
 const normName = s => {
@@ -268,7 +253,7 @@ const normName = s => {
   do { prev=t; t=t.replace(NAME_PREFIX,""); } while(t!==prev);
   return t.replace(/\([^)]*\)/g," ").replace(/[.\s]+/g," ").trim().toLowerCase();
 };
-const BUILTIN_TIMETABLE = { term:TIMETABLE_TERM, teachers:TIMETABLE, uploadedAt:null };
+const BUILTIN_TIMETABLE = { term:"", teachers:[], uploadedAt:null };
 // รวมข้อมูลตารางสอนเป็น context เดียว ส่งให้ทุกหน้าที่ต้องเช็กคาบว่าง
 const makeTT = (doc,map,exceptions) => {
   const d = doc?.teachers?.length ? doc : BUILTIN_TIMETABLE;
@@ -742,7 +727,7 @@ function LoginPage({settings}){
   const [agreed, setAgreed] = useState(false);
   const domain=settings.domain||DEFAULT_DOMAIN;
 
-  const profileRef = user => doc(db,"sv_users",user.uid);
+  const profileRef = user => userRef(user.uid);
 
   const doLogin=async()=>{
     const em=email.trim().toLowerCase();
@@ -750,7 +735,13 @@ function LoginPage({settings}){
     if(!pw){setErr("กรุณากรอกรหัสผ่าน");return;}
     try {
       const { user } = await signInWithEmailAndPassword(auth, em, pw);
-      const me = (await getDoc(profileRef(user))).data();
+      const snap = await getDoc(profileRef(user)).catch(()=>null);
+      const me = snap?.data();
+      if(!me){
+        // บัญชีของโรงเรียนอื่น → บอกลิงก์ที่ถูกต้อง
+        const home = (await getDoc(accountRef(user.uid)).catch(()=>null))?.data()?.schoolId;
+        if(home && home!==SCHOOL_ID){ await signOut(auth); setErr(`บัญชีนี้เป็นของโรงเรียนอื่น กรุณาเข้าที่ ${schoolUrl(home)}`); return; }
+      }
       if(!me || (!me.approved && !hasRole(me,"sysadmin"))){
         await signOut(auth);
         setErr(me ? "บัญชียังไม่ได้รับการอนุมัติ กรุณารอผู้ดูแลระบบ" : "ไม่พบข้อมูลผู้ใช้ กรุณาลงทะเบียน หรือติดต่อผู้ดูแลระบบ");
@@ -762,7 +753,7 @@ function LoginPage({settings}){
     const em=email.trim().toLowerCase();
     if(!displayName.trim()){setErr("กรุณากรอกชื่อ-สกุล");return;}
     if(!em){setErr("กรุณากรอกอีเมล");return;}
-    if(!em.endsWith("@"+domain)){setErr(`อีเมลต้องเป็น @${domain} เท่านั้น`);return;}
+    if(domain&&!em.endsWith("@"+domain)){setErr(`อีเมลต้องเป็น @${domain} เท่านั้น`);return;}
     if(pw.length<MIN_PASSWORD){setErr(`รหัสผ่านต้องมีอย่างน้อย ${MIN_PASSWORD} ตัวอักษร`);return;}
     if(!agreed){setErr("กรุณายอมรับเงื่อนไขการใช้งาน");return;}
     try {
@@ -772,12 +763,16 @@ function LoginPage({settings}){
         // สมัครค้างไว้ (มีบัญชีแต่ยังไม่มีข้อมูลผู้ใช้) → ลงทะเบียนต่อได้ถ้ารหัสถูก
         if(error.code!=="auth/email-already-in-use") throw error;
         ({ user } = await signInWithEmailAndPassword(auth, em, pw).catch(()=>{ throw error; }));
-        if((await getDoc(profileRef(user))).exists()){ await signOut(auth); throw error; }
+        if((await getDoc(accountRef(user.uid))).exists()){ await signOut(auth); throw error; }
       }
-      await setDoc(profileRef(user), {
+      // ดัชนีบัญชีและข้อมูลผู้ใช้ต้องสร้างพร้อมกัน
+      const batch = writeBatch(db);
+      batch.set(accountRef(user.uid), { schoolId: SCHOOL_ID });
+      batch.set(profileRef(user), {
         email: em, displayName: displayName.trim(),
         role: "teacher", approved: false, createdAt: new Date().toISOString()
       });
+      await batch.commit();
       await signOut(auth);
       setMsg("ลงทะเบียนสำเร็จ! กรุณารอผู้ดูแลระบบอนุมัติบัญชี");
       setIsRegister(false); setErr(""); setPw(""); setAgreed(false);
@@ -854,7 +849,7 @@ function LoginPage({settings}){
         <div className="lp-field">
           <span className="lp-ic">✉️</span>
           <input className="lp-input" type="email" value={email} aria-label="อีเมลโรงเรียน" autoComplete="username"
-            onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={`อีเมล (ชื่อ@${domain})`}/>
+            onChange={e=>{setEmail(e.target.value);setErr("");}} onKeyDown={onEnter} placeholder={domain?`อีเมล (ชื่อ@${domain})`:"อีเมล"}/>
         </div>
         {isForgot&&(
           <div className="lp-field">
@@ -886,7 +881,7 @@ function LoginPage({settings}){
                 <button className="lp-link" onClick={()=>{setMode("register");setErr("");setMsg("");}}>ลงทะเบียน</button>
               </span>
             : <button className="lp-link" onClick={()=>{setMode("login");setErr("");setMsg("");}}>← กลับไปหน้าเข้าสู่ระบบ</button>}
-          <span style={{fontSize:11.5,color:"#94A3B8"}}>สำหรับบุคลากร @{domain}</span>
+          {domain&&<span style={{fontSize:11.5,color:"#94A3B8"}}>สำหรับบุคลากร @{domain}</span>}
         </div>
       </div>
 
@@ -900,7 +895,6 @@ function LoginPage({settings}){
 // ═══════════════════════════════════════════════
 //  ตารางสอน — เมนูนี้ไม่มีหน้าในระบบ แต่เปิดระบบตารางสอน (Google Apps Script) ในแท็บใหม่
 // ═══════════════════════════════════════════════
-const TIMETABLE_WEB_URL = "https://script.google.com/macros/s/AKfycby3jK0NcHmPGXZ2AU7ZEpD_7WQnVRGgLGGKUhMg6AG236wZNo7AS0D33fgRNVtPguPZ9Q/exec";
 
 // ═══════════════════════════════════════════════
 //  HOME — หน้าต้อนรับหลังเข้าสู่ระบบ
@@ -2866,6 +2860,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
   const [tab, setTab] = useState("general");
   const [sName, setSName] = useState(settings.schoolName||"");
   const [sDomain, setSDomain] = useState(settings.domain||DEFAULT_DOMAIN);
+  const [sTtUrl, setSTtUrl] = useState(settings.timetableUrl||"");
   const [sLogo, setSLogo] = useState(settings.logo||"");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
@@ -3012,7 +3007,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
 
   const saveGeneral = async () => {
     setSaving(true);
-    await onSaveSettings({...settings,schoolName:sName.trim(),domain:sDomain.trim(),logo:sLogo.trim()||null});
+    await onSaveSettings({...settings,schoolName:sName.trim(),domain:sDomain.trim(),logo:sLogo.trim()||null,timetableUrl:/^https:\/\//.test(sTtUrl.trim())?sTtUrl.trim():""});
     setMsg("✅ บันทึกการตั้งค่าเรียบร้อยแล้ว");
     setTimeout(()=>setMsg(""),3000);
     setSaving(false);
@@ -3053,7 +3048,8 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
         <div className="card" style={{maxWidth:540}}>
           <h3 style={{fontWeight:700,color:"var(--P)",fontSize:16,marginBottom:18}}>ข้อมูลโรงเรียน</h3>
           <div className="frow"><label className="flbl">ชื่อโรงเรียน</label><input className="inp" value={sName} onChange={e=>setSName(e.target.value)}/></div>
-          <div className="frow"><label className="flbl">Domain อีเมล (@...)</label><input className="inp" value={sDomain} onChange={e=>setSDomain(e.target.value)} placeholder="banmi.ac.th"/></div>
+          <div className="frow"><label className="flbl">Domain อีเมล (@...)</label><input className="inp" value={sDomain} onChange={e=>setSDomain(e.target.value)} placeholder="school.ac.th"/></div>
+          <div className="frow"><label className="flbl">ลิงก์ระบบตารางสอน (ไม่บังคับ)</label><input className="inp" type="url" value={sTtUrl} onChange={e=>setSTtUrl(e.target.value)} placeholder="https://..."/></div>
           <div className="frow"><label className="flbl">URL โลโก้ (ไม่บังคับ)</label><input className="inp" value={sLogo} onChange={e=>setSLogo(e.target.value)} placeholder="https://..."/></div>
           {sLogo&&<div style={{marginBottom:14}}><img src={sLogo} style={{width:80,height:80,borderRadius:12,objectFit:"cover",border:"2px solid var(--BD)"}} onError={e=>{e.target.style.display="none";}}/></div>}
           {msg&&<div style={{color:"var(--G)",fontWeight:700,fontSize:13,marginBottom:10}}>{msg}</div>}
@@ -3118,7 +3114,7 @@ function SettingsPage({settings,structure,blockedDates,users=[],bookings=[],onUp
               <span style={{fontSize:12.5,fontWeight:700,background:"var(--PL)",color:"var(--P)",borderRadius:20,padding:"4px 12px"}}>ภาคเรียนที่ {tt.term||"-"}</span>
               <span style={{fontSize:12.5,fontWeight:700,background:"#F3F4F6",color:"#374151",borderRadius:20,padding:"4px 12px"}}>ครู {tt.list.length} คน</span>
               <span style={{fontSize:12.5,fontWeight:600,background:"#F3F4F6",color:"#374151",borderRadius:20,padding:"4px 12px"}}>
-                {tt.builtin?"ข้อมูลตั้งต้นในระบบ (ยังไม่เคยอัปโหลด)":`อัปโหลดล่าสุด ${fmtDate(tt.uploadedAt.slice(0,10))} ${new Date(tt.uploadedAt).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})} น.`}
+                {tt.builtin?"ยังไม่เคยอัปโหลดตารางสอน":`อัปโหลดล่าสุด ${fmtDate(tt.uploadedAt.slice(0,10))} ${new Date(tt.uploadedAt).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})} น.`}
               </span>
             </div>
             <p style={{fontSize:12.5,color:"var(--TS)",marginBottom:10,lineHeight:1.7}}>
@@ -3739,7 +3735,7 @@ function UsersTab({ users, resetRequests=[] }) {
         ].map(({title,icon,color,grp,empty})=>(
           <USection key={title} title={title} icon={icon} color={color} count={grp.length} emptyText={empty}>
             {grp.map(u=>{
-              const isSA=u.id==="u_sa1";
+              const isSA=u.id===mainAdminId;
               const m=ROLE_META[u.role]||ROLE_META.teacher;
               return (
                 <div key={u.id} className="urow" style={{display:"flex",alignItems:"center",gap:12,background:"var(--W)",border:"1.5px solid var(--BD)",borderRadius:12,padding:"12px 16px",borderLeft:`4px solid ${m.color}`}}>
@@ -3852,6 +3848,26 @@ function UsersTab({ users, resetRequests=[] }) {
 // ═══════════════════════════════════════════════
 //  ROOT APP
 // ═══════════════════════════════════════════════
+// ลิงก์ไม่มีรหัสโรงเรียน ไม่พบ หรือถูกปิดใช้งาน
+function SchoolPicker({ inactive }) {
+  const [code, setCode] = useState("");
+  const go = e => { e.preventDefault(); const c=code.trim().toLowerCase(); if(c) window.location.href=schoolUrl(c); };
+  return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:16,background:"#1E3A8A",fontFamily:"var(--font-th)"}}>
+      <form onSubmit={go} style={{background:"#fff",borderRadius:20,padding:28,width:"100%",maxWidth:380,textAlign:"center",color:"#172554"}}>
+        <div style={{fontSize:32}}>🏫</div>
+        <h1 style={{fontSize:18,margin:"8px 0"}}>ระบบนิเทศการสอน</h1>
+        <p style={{fontSize:13,color:"#475569",marginBottom:14}}>
+          {inactive ? "โรงเรียนนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลกลาง" : SCHOOL_ID ? `ไม่พบโรงเรียนรหัส "${SCHOOL_ID}"` : "กรอกรหัสโรงเรียน หรือเปิดจากลิงก์ที่โรงเรียนแจ้ง"}
+        </p>
+        <input value={code} onChange={e=>setCode(e.target.value)} aria-label="รหัสโรงเรียน" placeholder="รหัสโรงเรียน"
+          style={{boxSizing:"border-box",width:"100%",padding:"11px 14px",border:"1.5px solid #CBD5E1",borderRadius:12,fontSize:15,marginBottom:10}}/>
+        <button type="submit" style={{width:"100%",padding:12,border:0,borderRadius:12,background:"#2563EB",color:"#fff",fontWeight:700,fontSize:15,cursor:"pointer"}}>เปิดระบบ</button>
+      </form>
+    </div>
+  );
+}
+
 export default function App() {
   const [loaded,       setLoaded      ] = useState(false);
   // undefined = กำลังตรวจ, null = ยังไม่เข้าสู่ระบบ / ไม่มีข้อมูลผู้ใช้
@@ -3873,6 +3889,8 @@ export default function App() {
   const [clock, setClock] = useState(nowHM);
   useEffect(()=>{ const t=setInterval(()=>setClock(nowHM()),30000); return ()=>clearInterval(t); },[]);
   const [settings,     setSettings    ] = useState(DEF_SETTINGS);
+  // undefined = กำลังโหลด, null = ไม่พบโรงเรียนนี้
+  const [school,       setSchool      ] = useState(SCHOOL_ID?undefined:null);
   const [termSel,      setTermSel     ] = useState(null);
   const [structure,    setStructure   ] = useState(DEF_STRUCTURE);
   const [bookings,     setBookings    ] = useState([]);
@@ -3887,7 +3905,16 @@ export default function App() {
     return onAuthStateChanged(auth, u=>{ setProfile(u?undefined:null); setAuthUser(u); });
   },[]);
   useEffect(()=>{
-    if(!authUser) return;
+    if(!SCHOOL_ID) return;
+    getDoc(schoolRef()).then(snap=>{
+      const d = snap.exists() ? snap.data() : null;
+      mainAdminId = d?.mainAdminId || "";
+      if(d) rememberSchool(SCHOOL_ID); else forgetSchool();
+      setSchool(d);
+    }).catch(()=>setSchool(null));
+  },[]);
+  useEffect(()=>{
+    if(!authUser||!SCHOOL_ID) return;
     return onSnapshot(userRef(authUser.uid),
       snap=>setProfile(snap.exists()?{...snap.data(),id:snap.id}:null),
       ()=>setProfile(null));
@@ -3899,10 +3926,11 @@ export default function App() {
 
   // settings อ่านได้ก่อนเข้าสู่ระบบ ส่วนที่เหลือต้องเป็นสมาชิก
   useEffect(()=>{
+    if(!SCHOOL_ID) return;
     (async()=>{
       const keys = memberId ? ["settings","structure","blockedDates","timetable","timetableExceptions"] : ["settings"];
       const [s,st,bd,td,te] = await Promise.all(keys.map(fsGet));
-      if(s)  setSettings(s);
+      if(s)  setSettings({...DEF_SETTINGS,...s});
       if(st) setStructure(st);
       if(bd) setBlockedDates(normBlocked(bd));
       if(td) setTtDoc(td);
@@ -3912,6 +3940,8 @@ export default function App() {
   },[memberId]);
 
   const terms = settings.terms||[];
+  const schoolName = settings.schoolName || school?.name || "";
+  const shownSettings = {...settings, schoolName};
   const earliestTermStart = terms.reduce((m,t)=>t.start&&t.start<m?t.start:m, getStartOfAcademicYear());
   useEffect(()=>{
     if(!memberId) return;
@@ -3954,7 +3984,7 @@ export default function App() {
 
   // เมนู "ตารางสอน" เปิดระบบตารางสอนในแท็บใหม่ ไม่เปลี่ยนหน้าในระบบ
   const goPage = id => {
-    if(id==="timetable"){ window.open(settings?.timetableUrl||TIMETABLE_WEB_URL,"_blank","noopener,noreferrer"); return; }
+    if(id==="timetable"){ window.open(settings.timetableUrl,"_blank","noopener,noreferrer"); return; }
     setPage(id);
   };
   const handleLogout = () => { signOut(auth); setPage(""); setMobileMenuOpen(false); };
@@ -3977,7 +4007,7 @@ export default function App() {
     return nav;
   },[currentUser,bookings]);
 
-  const navItems=getNav();
+  const navItems=getNav().filter(n=>n[0]!=="timetable"||settings.timetableUrl);
   // หน้าที่ไม่มีในเมนูของผู้ใช้คนนี้ (หรือยังไม่ได้เลือก) → ไปหน้าแรก แทนการแสดงหน้าว่าง
   // "evaluate" อาจยังไม่อยู่ในเมนูระหว่างรอข้อมูลการนิเทศ จึงไม่ถือว่าผิด
   const pageOk = navItems.some(n=>n[0]===page) || (page==="evaluate"&&!!currentUser);
@@ -3994,7 +4024,9 @@ export default function App() {
     (b.adminId===currentUser.id||b.teacher1Id===currentUser.id||b.teacher2Id===currentUser.id)
   ).length:0;
 
-  if(!loaded||authUser===undefined||(authUser&&profile===undefined&&!booted)) return(
+  if(school===null||school?.active===false) return <SchoolPicker inactive={school?.active===false}/>;
+
+  if(school===undefined||!loaded||authUser===undefined||(authUser&&profile===undefined&&!booted)) return(
     <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",fontFamily:"var(--font-th)",backgroundImage:"radial-gradient(circle at 15% 20%,rgba(14,165,233,.35),transparent 40%),radial-gradient(circle at 85% 80%,rgba(37,99,235,.35),transparent 45%),linear-gradient(135deg,#0F1A3D 0%,#1E3A8A 100%)"}}>
       <div style={{background:"#fff",borderRadius:20,padding:"40px 56px",boxShadow:"0 24px 64px rgba(30,58,138,.18)",textAlign:"center",animation:"loginFadeIn .5s ease-out"}}>
         <style>{`@keyframes loginFadeIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}`}</style>
@@ -4020,7 +4052,7 @@ export default function App() {
             </div>
             <div style={{minWidth:0,lineHeight:1.3}}>
               <div style={{fontWeight:700,fontSize:14}}>ระบบนิเทศการสอน</div>
-              <div className="side-line2" title={settings.schoolName}>{settings.schoolName}</div>
+              <div className="side-line2" title={schoolName}>{schoolName}</div>
             </div>
           </div>
           <div className="side-user">
@@ -4054,13 +4086,13 @@ export default function App() {
         </header>
       )}
       <main className={currentUser?"app-content":""} style={currentUser?{maxWidth:1180,margin:"0 auto",padding:"20px 18px 60px"}:undefined}>
-        {!currentUser&&<LoginPage settings={settings}/>}
+        {!currentUser&&<LoginPage settings={shownSettings}/>}
         {currentUser&&currentUser.mustChangePassword&&<ForceChangePassword currentUser={currentUser} onLogout={handleLogout}/>}
         {currentUser&&!currentUser.mustChangePassword&&(<div key={curPage} className="page-fade">
-          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={settings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={goPage}/>}
-          {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={settings} term={activeTerm} termPicker={termPicker}/>}
-          {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={settings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
-          {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={settings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking} blockedDates={blockedDates} tt={tt}/>}
+          {curPage==="home"                                        &&<HomePage currentUser={currentUser} users={users} bookings={termBookings} settings={curPage==="settings"?settings:shownSettings} term={activeTerm} navItems={navItems} pendingCount={pendingCount} extPendingCount={extPendingCount} resetCount={resetReqs.length} clock={clock} onGo={goPage}/>}
+          {curPage==="dashboard"                                   &&<DashboardPage bookings={termBookings} users={users} structure={structure} settings={curPage==="settings"?settings:shownSettings} term={activeTerm} termPicker={termPicker}/>}
+          {curPage==="booking"  &&hasRole(currentUser,"teacher")   &&<BookingPage currentUser={currentUser} users={users} bookings={bookings} blockedDates={blockedDates} settings={curPage==="settings"?settings:shownSettings} tt={tt} onSave={addBooking} onDelete={deleteBooking}/>}
+          {curPage==="summary"                                     &&<SummaryPage currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} users={users} settings={curPage==="settings"?settings:shownSettings} term={activeTerm} termPicker={termPicker} onUpdate={updateBooking} onDelete={deleteBooking} blockedDates={blockedDates} tt={tt}/>}
           {curPage==="evaluate"                                    &&<EvaluateTab currentUser={currentUser} bookings={termBookings} allBookings={bookings} structure={structure} terms={terms} term={activeTerm} termPicker={termPicker} onTermChange={setTermSel} onSaveEval={saveEval}/>}
           {curPage==="schedule"                                    &&<ScheduleSummary bookings={termBookings} users={users} term={activeTerm} termPicker={termPicker}/>}
           {curPage==="users"   &&hasRole(currentUser,"sysadmin")   &&<UsersTab users={users} resetRequests={resetReqs}/>}
